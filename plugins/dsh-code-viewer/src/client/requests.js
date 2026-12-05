@@ -203,6 +203,7 @@ export function commitChanges(sessionId, { message = '', mode = 'commit', push =
   return queryHost(ROUTES.commit, {
     sessionId,
     mode,
+    client: 'v2',
     ...message.length === 0 ? {} : { message },
     ...push ? { push: '1' } : {},
     ...files.length === 0 ? {} : { files: JSON.stringify(files) },

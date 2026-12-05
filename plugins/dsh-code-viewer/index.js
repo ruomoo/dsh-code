@@ -527,6 +527,7 @@ async function commitOf(ctx, params, signal) {
   const debugFile = join(fileURLToPath(new URL('.', import.meta.url)), '.push-debug.json')
   writeFile(debugFile, `${JSON.stringify({
     at: new Date().toISOString(), phase: 'start', mode, push, files: files.length, workspaceRoot,
+    client: params.get('client') ?? null,
   }, null, 2)}\n`).catch(() => {})
   try {
     if (branch.length > 0) {
