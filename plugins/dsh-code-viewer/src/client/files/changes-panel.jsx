@@ -268,7 +268,8 @@ export function ChangesPanel(props) {
           console.warn('[code-viewer] push failed', result.warning, result.pushError ?? null)
           console.warn('[code-viewer] commit steps', result.steps ?? [])
         }
-        showToast(result.warning ?? t('commitDone'), result.warning === null || result.warning === undefined)
+        const doneKey = mode === 'push' ? 'pushed' : mode === 'commit-push' ? 'committedAndPushed' : 'committed'
+        showToast(result.warning ?? t(doneKey), result.warning === null || result.warning === undefined)
         const next = await branchesOf(sessionId)
         setBranches({ current: next.current, list: next.branches })
         await load()
