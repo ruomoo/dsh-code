@@ -6,6 +6,9 @@
 import { React, primitives } from '../context.js'
 import { branchesOf, changesOf, checkout, commitChanges, diffTextOf, fileAddress } from '../requests.js'
 
+/** Default width of the changed-files tree, also used by the reset gesture. */
+const DEFAULT_TREE_WIDTH = 300
+
 /** Layout memories reset with every build, so a new default width takes effect. */
 const WIDTH_KEY = `cv-changes-tree-width-${typeof __BUILD_ID__ === 'undefined' ? 'dev' : __BUILD_ID__}`
 
@@ -162,7 +165,7 @@ export function ChangesPanel(props) {
   const draggingRef = useRef(false)
   const [treeWidth, setTreeWidth] = useState(() => {
     const saved = Number(window.localStorage.getItem(WIDTH_KEY))
-    return Number.isFinite(saved) && saved >= 90 ? saved : 300
+    return Number.isFinite(saved) && saved >= 90 ? saved : DEFAULT_TREE_WIDTH
   })
 
   useEffect(() => {
@@ -186,6 +189,12 @@ export function ChangesPanel(props) {
     window.removeEventListener('pointercancel', endResize)
     document.body.style.userSelect = ''
     document.body.style.cursor = ''
+  }
+
+  /** Double-click the divider to restore the default width. */
+  const resetResize = () => {
+    setTreeWidth(DEFAULT_TREE_WIDTH)
+    window.localStorage.removeItem(WIDTH_KEY)
   }
 
   /** Drag the divider to resize the changed-files tree. */
@@ -591,7 +600,7 @@ export function ChangesPanel(props) {
         <aside className="cv-changes-tree" style={{ flex: `0 0 ${Math.round(treeWidth)}px` }}>
           {/* Overlay handle on the tree's left edge: a reliable drag target. */}
           <div className="cv-changes-splitter" role="separator" aria-orientation="vertical"
-            title={t('resizeTree')} onPointerDown={startResize} />
+            title={t('resizeTree')} onPointerDown={startResize} onDoubleClick={resetResize} />
           <div className="cv-changes-tree-head">{scoped.length} {t('filesChanged')}</div>
           <div className="cv-changes-tree-body">
             {tree.map(node => renderTreeNode(node, 0))}

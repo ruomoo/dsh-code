@@ -237,7 +237,7 @@ body[data-ds-dark-theme] .dsh-code-viewer .cm-editor.cm-focused .cm-selectionBac
   border-bottom: 1px solid var(--dsw-alias-border-l1); }
 .cv-changes-tree-body { flex: 1 1 auto; overflow-y: auto; overflow-x: hidden; padding: 4px 0 12px; }
 .cv-changes-tree-dir, .cv-changes-tree-file { display: flex; align-items: center; gap: 6px; width: 100%;
-  padding: 3px 8px; border-radius: var(--dsw-radius-md); }
+  box-sizing: border-box; overflow: hidden; padding: 3px 8px; border-radius: var(--dsw-radius-md); }
 .cv-changes-tree-dir:hover, .cv-changes-tree-file:hover { background: var(--dsw-alias-interactive-bg-hover); }
 /* Custom checkbox: accent fill with a centred check when selected. */
 .cv-changes-tree-check { flex: 0 0 auto; margin: 0; width: 14px; height: 14px; box-sizing: border-box;
@@ -249,12 +249,12 @@ body[data-ds-dark-theme] .dsh-code-viewer .cm-editor.cm-focused .cm-selectionBac
   background-color: var(--dsw-alias-state-business-primary, #4d6bfe);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.6 8.4l2.9 2.9 5.9-6.2' fill='none' stroke='%23ffffff' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   background-repeat: no-repeat; background-position: center; background-size: 100% 100%; }
-.cv-changes-tree-dirbtn, .cv-changes-tree-open { display: flex; flex: 1 1 auto; align-items: center; gap: 6px;
-  min-width: 0; padding: 1px 0; border: 0; background: transparent; color: inherit; font: inherit;
-  text-align: left; cursor: pointer; }
+.cv-changes-tree-dirbtn, .cv-changes-tree-open { display: flex; flex: 1 1 0%; align-items: center; gap: 6px;
+  min-width: 0; overflow: hidden; padding: 1px 0; border: 0; background: transparent; color: inherit;
+  font: inherit; text-align: left; cursor: pointer; }
 .cv-changes-tree-dirbtn svg { color: var(--dsw-alias-label-tertiary); flex: 0 0 auto; }
 .cv-changes-row-flash { background: color-mix(in srgb, var(--dsw-alias-link, #4d6bfe) 18%, transparent) !important; }
-.cv-changes-tree-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.cv-changes-tree-name { flex: 1 1 0%; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .cv-changes-entry { padding: 0 8px 2px; }
 .cv-changes-dir-item { padding: 0 8px; }
 .cv-changes-dir-row { display: flex; align-items: center; gap: 6px; width: 100%; padding: 4px 8px;
@@ -355,7 +355,7 @@ const en = {
   committed: 'Committed',
   pushed: 'Pushed',
   committedAndPushed: 'Committed and pushed',
-  resizeTree: 'Drag to resize',
+  resizeTree: 'Drag to resize, double-click to reset',
   commitFailed: 'Commit failed',
   needSelection: 'Select at least one file to commit',
   expandAll: 'Expand all diffs',
@@ -406,7 +406,7 @@ const zh = {
   committed: '已提交',
   pushed: '已推送',
   committedAndPushed: '已提交并推送',
-  resizeTree: '拖动调整宽度',
+  resizeTree: '拖动调整宽度，双击恢复默认',
   commitFailed: '提交失败',
   needSelection: '请至少勾选一个文件',
   expandAll: '展开全部差异',
