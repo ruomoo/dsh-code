@@ -524,6 +524,10 @@ async function commitOf(ctx, params, signal) {
   }
   const { workspaceRoot } = await workspaceOf(ctx, sessionId, signal)
   const steps = []
+  const debugFile = join(fileURLToPath(new URL('.', import.meta.url)), '.push-debug.json')
+  writeFile(debugFile, `${JSON.stringify({
+    at: new Date().toISOString(), phase: 'start', mode, push, files: files.length, workspaceRoot,
+  }, null, 2)}\n`).catch(() => {})
   try {
     if (branch.length > 0) {
       await gitIn(workspaceRoot, ['checkout', '-b', branch], signal)
