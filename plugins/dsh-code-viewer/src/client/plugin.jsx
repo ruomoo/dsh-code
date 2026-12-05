@@ -23,6 +23,7 @@ import { createEditor } from './codemirror.js'
 import { breadcrumbOf, outlineOf } from './outline.js'
 import { createMonacoEngine } from './monaco.js'
 import { createCodeView } from './body.jsx'
+import { ChangesPanel } from './files/changes-panel.jsx'
 import { registerFiles } from './files/register.js'
 
 /** Chrome, editor frame, breadcrumb, menus, hover tip, references. */
@@ -163,6 +164,143 @@ body[data-ds-dark-theme] .dsh-code-viewer .cm-editor.cm-focused .cm-selectionBac
 .dsh-code-viewer .chg-added-bar { border-left: 3px solid var(--dsw-alias-state-success-primary, #3fb950); }
 .dsh-code-viewer .chg-modified-bar { border-left: 3px solid var(--dsw-alias-label-dimmed, #8a8f98); }
 .dsh-code-viewer .chg-deleted-bar { border-left: 3px solid var(--dsw-alias-state-error-primary, #f85149); }
+/* Changes tab: read-only source-control list. */
+.cv-changes { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0;
+  font-size: var(--dsh-content-font-size-secondary, 13px); color: var(--dsw-alias-label-primary); }
+.cv-changes-toggle-all { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center;
+  width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--dsw-radius-sm);
+  background: transparent; color: var(--dsw-alias-label-tertiary); cursor: pointer; align-self: center; }
+.cv-changes-toggle-all:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+.cv-changes-toggle-all svg { transition: transform .12s ease; }
+.cv-changes-toggle-all-open svg { transform: rotate(90deg); }
+.cv-changes-head { display: flex; align-items: baseline; gap: 8px; padding: 10px 12px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1); }
+.cv-changes-scope-wrap { position: relative; }
+.cv-changes-scope { display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px;
+  border: 0; border-radius: var(--dsw-radius-sm); background: transparent;
+  color: var(--dsw-alias-label-secondary); font: inherit; cursor: pointer; }
+.cv-changes-scope:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+.cv-changes-scope-menu { left: 0; right: auto; top: calc(100% + 4px); min-width: 140px; }
+.cv-changes-branch-wrap { position: relative; }
+.cv-changes-branch { display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px;
+  border: 0; border-radius: var(--dsw-radius-sm); background: transparent; color: var(--dsw-alias-label-tertiary);
+  font: inherit; cursor: pointer; }
+.cv-changes-branch:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+.cv-changes-backdrop { position: fixed; inset: 0; z-index: 40; }
+.cv-changes-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 41; min-width: 180px;
+  max-height: 320px; overflow: auto; padding: 4px; border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-3); border: 1px solid var(--dsw-alias-border-l2);
+  box-shadow: var(--dsw-elevation-prominent); }
+.cv-changes-menu-item { display: flex; align-items: baseline; gap: 8px; width: 100%; padding: 6px 8px;
+  border: 0; border-radius: var(--dsw-radius-sm); background: transparent; color: inherit;
+  font: inherit; text-align: left; cursor: pointer; }
+.cv-changes-menu-label { flex: 1 1 auto; }
+.cv-changes-menu-count { color: var(--dsw-alias-label-tertiary); font-size: var(--dsh-content-font-size-secondary, 13px); }
+.cv-changes-scope-count { color: var(--dsw-alias-label-tertiary); font-size: var(--dsh-content-font-size-secondary, 13px); }
+.cv-changes-menu-item:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.cv-changes-menu-current { color: var(--dsw-alias-link); font-weight: 600; }
+.cv-changes-commit-actions { position: relative; display: flex; flex: 0 0 auto; margin-left: auto; }
+.cv-changes-commit-main { height: 26px; padding: 0 10px; border-radius: var(--dsw-radius-md) 0 0 var(--dsw-radius-md);
+  border: 1px solid var(--dsw-alias-border-l2); border-right: 0;
+  background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary);
+  font: inherit; font-weight: 600; cursor: pointer; }
+.cv-changes-commit-main:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.cv-changes-commit-main:disabled { opacity: .6; cursor: default; }
+.cv-changes-commit-more { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 26px;
+  border: 1px solid var(--dsw-alias-border-l2); border-radius: 0 var(--dsw-radius-md) var(--dsw-radius-md) 0;
+  background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); cursor: pointer; }
+.cv-changes-commit-more:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.cv-changes-commit-menu { right: 0; left: auto; top: calc(100% + 4px); min-width: 200px; }
+/* Transient popup: appears over the list and fades out on its own. */
+.cv-toast { position: fixed; left: 50%; top: 30%; transform: translate(-50%, -50%); z-index: 2000;
+  max-width: min(70vw, 560px); padding: 12px 18px 12px 16px; border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-3, #2a2a2c); color: var(--dsw-alias-label-primary);
+  border: 1px solid var(--dsw-alias-border-l3); border-left: 4px solid var(--cv-git-deleted, #c74e39);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, .45), 0 2px 8px rgba(0, 0, 0, .3);
+  font-size: var(--dsh-content-font-size, 14px); font-weight: 600; line-height: 1.5;
+  animation: cv-toast-in .16s ease-out; }
+.cv-toast-ok { border-left-color: var(--cv-git-added, #81b88b);
+  background: color-mix(in srgb, var(--cv-git-added, #81b88b) 10%, var(--dsw-alias-bg-layer-3, #2a2a2c)); }
+@keyframes cv-toast-in {
+  from { opacity: 0; transform: translate(-50%, -50%) scale(.97); }
+  to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+.cv-changes-split { display: flex; flex: 1 1 auto; min-height: 0; }
+.cv-changes-list { flex: 1 1 auto; min-width: 0; overflow: auto; padding: 6px 0 16px; }
+.cv-changes-tree { display: flex; flex: 0 0 300px; flex-direction: column; min-height: 0;
+  border-left: 1px solid var(--dsw-alias-border-l1); }
+.cv-changes-tree-head { flex: 0 0 auto; padding: 8px 12px; color: var(--dsw-alias-label-tertiary);
+  border-bottom: 1px solid var(--dsw-alias-border-l1); }
+.cv-changes-tree-body { flex: 1 1 auto; overflow: auto; padding: 4px 0 12px; }
+.cv-changes-tree-dir, .cv-changes-tree-file { display: flex; align-items: center; gap: 6px; width: 100%;
+  padding: 3px 8px; border-radius: var(--dsw-radius-md); }
+.cv-changes-tree-dir:hover, .cv-changes-tree-file:hover { background: var(--dsw-alias-interactive-bg-hover); }
+/* Custom checkbox: accent fill with a centred check when selected. */
+.cv-changes-tree-check { flex: 0 0 auto; margin: 0; width: 14px; height: 14px; box-sizing: border-box;
+  appearance: none; -webkit-appearance: none; cursor: pointer; padding: 0;
+  border: 1px solid var(--dsw-alias-border-l2); border-radius: 3px; background: transparent; }
+.cv-changes-tree-check:hover { border-color: var(--dsw-alias-label-secondary); }
+.cv-changes-tree-check:checked {
+  border-color: transparent;
+  background-color: var(--dsw-alias-state-business-primary, #4d6bfe);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.6 8.4l2.9 2.9 5.9-6.2' fill='none' stroke='%23ffffff' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: center; background-size: 100% 100%; }
+.cv-changes-tree-dirbtn, .cv-changes-tree-open { display: flex; flex: 1 1 auto; align-items: center; gap: 6px;
+  min-width: 0; padding: 1px 0; border: 0; background: transparent; color: inherit; font: inherit;
+  text-align: left; cursor: pointer; }
+.cv-changes-tree-dirbtn svg { color: var(--dsw-alias-label-tertiary); flex: 0 0 auto; }
+.cv-changes-row-flash { background: color-mix(in srgb, var(--dsw-alias-link, #4d6bfe) 18%, transparent) !important; }
+.cv-changes-tree-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.cv-changes-entry { padding: 0 8px 2px; }
+.cv-changes-dir-item { padding: 0 8px; }
+.cv-changes-dir-row { display: flex; align-items: center; gap: 6px; width: 100%; padding: 4px 8px;
+  border: 0; border-radius: var(--dsw-radius-md); background: transparent; color: inherit;
+  font: inherit; cursor: pointer; text-align: left; }
+.cv-changes-dir-row:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.cv-changes-dir-row svg { color: var(--dsw-alias-label-tertiary); flex: 0 0 auto; }
+.cv-changes-dir-name { color: var(--dsw-alias-label-secondary); }
+/* The file row is its own band, so it reads apart from the patch below it. */
+.cv-changes-row { display: flex; align-items: center; gap: 8px; width: 100%; box-sizing: border-box;
+  padding: 6px 8px; border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2); }
+.cv-changes-row:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.cv-changes-toggle, .cv-changes-open { appearance: none; -webkit-appearance: none;
+  background: transparent !important; border: 0 !important; box-shadow: none !important;
+  color: inherit; font: inherit; cursor: pointer; }
+.cv-changes-toggle { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center;
+  width: 18px; height: 18px; padding: 0; border-radius: var(--dsw-radius-sm);
+  color: var(--dsw-alias-label-tertiary); }
+.cv-changes-toggle:hover { color: var(--dsw-alias-label-primary); }
+.cv-changes-toggle svg { transition: transform .12s ease; }
+.cv-changes-toggle-open svg { transform: rotate(90deg); }
+.cv-changes-open { display: flex; flex: 1 1 auto; align-items: center; gap: 8px; min-width: 0;
+  padding: 0; text-align: left; }
+.cv-changes-status { flex: 0 0 auto; width: 15px; font-weight: 600; font-size: var(--dsh-content-font-size-secondary, 13px); text-align: center;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.cv-changes-M { color: var(--cv-git-modified, #e2c08d); }
+.cv-changes-A { color: var(--cv-git-added, #81b88b); }
+.cv-changes-D { color: var(--cv-git-deleted, #c74e39); }
+.cv-changes-U { color: var(--cv-git-untracked, #73c991); }
+.cv-changes-path { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.cv-changes-copy { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center;
+  width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--dsw-radius-sm);
+  background: transparent !important; color: var(--dsw-alias-label-tertiary); cursor: pointer; }
+.cv-changes-copy:hover { background: var(--dsw-alias-bg-layer-2) !important; color: var(--dsw-alias-label-primary); }
+.cv-changes-copy:active { transform: scale(0.86); }
+.cv-changes-copy-done { color: var(--cv-git-added, #81b88b); }
+.cv-changes-add { color: var(--cv-git-added, #81b88b); font-size: var(--dsh-content-font-size-secondary, 13px); }
+.cv-changes-del { color: var(--cv-git-deleted, #c74e39); font-size: var(--dsh-content-font-size-secondary, 13px); }
+.cv-diff-inline { margin: 6px 0 0; padding: 0;
+  font-family: var(--dsh-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: var(--dsh-content-font-size-secondary, 13px); line-height: 1.6; }
+.cv-diff-line { display: flex; align-items: flex-start; padding: 0 12px 0 0; }
+.cv-diff-num { flex: 0 0 56px; padding-right: 12px; text-align: right; color: var(--dsw-alias-label-tertiary);
+  font-size: var(--dsh-content-font-size-secondary, 13px);
+  user-select: none; font-variant-numeric: tabular-nums; }
+.cv-diff-text { flex: 1 1 auto; min-width: 0; white-space: pre-wrap; word-break: break-word; }
+.cv-diff-add { background: color-mix(in srgb, var(--cv-git-added, #81b88b) 18%, transparent); }
+.cv-diff-del { background: color-mix(in srgb, var(--cv-git-deleted, #c74e39) 18%, transparent); }
+.cv-diff-hunk { color: var(--dsw-alias-label-tertiary); background: var(--dsw-alias-bg-layer-2); }
 .dsh-code-viewer .cv-empty { padding: 16px; color: var(--dsw-alias-label-tertiary); font-size: 12px; }
 `
 
@@ -192,6 +330,34 @@ const en = {
   searchFiles: 'Search files',
   reload: 'Reload',
   showHidden: 'Show hidden files',
+  changes: 'Changes',
+  filesChanged: 'files changed',
+  noChanges: 'No changes',
+  notGitWorkspace: 'This workspace is not a git repository',
+  unstaged: 'Unstaged',
+  staged: 'Staged',
+  uncommitted: 'Uncommitted',
+  untracked: 'Untracked',
+  copyDiff: 'Copy changes',
+  commitPlaceholder: 'Commit message',
+  branchPlaceholder: 'New branch name',
+  commitAndPush: 'Commit & push',
+  commitOnly: 'Commit',
+  pushOnly: 'Push',
+  moreActions: 'More actions',
+  needMessage: 'Enter a commit message first',
+  needBranch: 'Enter a branch name first',
+  commitDone: 'Committed',
+  commitFailed: 'Commit failed',
+  needSelection: 'Select at least one file to commit',
+  expandAll: 'Expand all diffs',
+  collapseAll: 'Collapse all diffs',
+  expandDiff: 'Show diff',
+  collapseDiff: 'Hide diff',
+  stateCreated: 'Created',
+  stateAdded: 'Added',
+  stateDeleted: 'Deleted',
+  stateModified: 'Modified',
   hideHidden: 'Hide hidden files',
   gitManaged: 'Git status on changed files',
   noSession: 'No session workspace',
@@ -211,6 +377,34 @@ const zh = {
   searchFiles: '搜索文件',
   reload: '刷新',
   showHidden: '显示隐藏文件',
+  changes: '变更',
+  filesChanged: '个文件已更改',
+  noChanges: '没有变更',
+  notGitWorkspace: '当前工作区不是 git 仓库',
+  unstaged: '未暂存',
+  staged: '已暂存',
+  uncommitted: '未提交',
+  untracked: '未跟踪',
+  copyDiff: '复制变更内容',
+  commitPlaceholder: '提交信息',
+  branchPlaceholder: '新分支名',
+  commitAndPush: '提交并推送',
+  commitOnly: '提交',
+  pushOnly: '推送',
+  moreActions: '更多操作',
+  needMessage: '请先填写提交信息',
+  needBranch: '请先填写分支名',
+  commitDone: '已提交',
+  commitFailed: '提交失败',
+  needSelection: '请至少勾选一个文件',
+  expandAll: '展开全部差异',
+  collapseAll: '收起全部差异',
+  expandDiff: '展开差异',
+  collapseDiff: '收起差异',
+  stateCreated: '已创建',
+  stateAdded: '已添加',
+  stateDeleted: '已删除',
+  stateModified: '已修改',
   hideHidden: '隐藏隐藏文件',
   gitManaged: '已变更文件显示 Git 状态',
   noSession: '当前没有会话工作区',
@@ -218,6 +412,10 @@ const zh = {
 
 /** Implementation id of the default CodeMirror renderer; also its slot key. */
 const ID = '@local/dsh-code-viewer/code'
+
+/** Tab kind of the read-only Changes page. */
+const CHANGES_KIND = 'code-changes'
+
 
 /** Implementation id of the optional Monaco renderer; also its slot key. */
 const MONACO_ID = '@local/dsh-code-viewer/monaco'
@@ -260,13 +458,13 @@ const RENDERERS = [
  * @param {object} ReactDOM - its `react-dom/client`, used for the header root.
  * @returns {object} the client plugin (`inject` + `apply`).
  */
-export function createPlugin(React, ReactDOM) {
-  installReact(React, ReactDOM)
+export function createPlugin(React, ReactDOM, primitives) {
+  installReact(React, ReactDOM, primitives)
 
   return {
     // Editors only. Never hard-require `remote` — a remotes timing gap used to
     // skip this whole apply and wipe CodeMirror/Monaco from the dropdown.
-    inject: ['documentPreviews', 'slots', 'locale', 'sidebarRight'],
+    inject: ['documentPreviews', 'slots', 'locale', 'sidebarRight', 'sidebarRightTabs'],
     apply(ctx) {
       console.info('[dsh-code-viewer] apply start')
       ctx.effect(() => ctx.locale.register(NS, { en, zh }), 'code-viewer: dictionaries')
@@ -304,6 +502,28 @@ export function createPlugin(React, ReactDOM) {
         }, createCodeView(renderer.create, ctx, RENDERERS.map(item => item.label)))), `code-viewer: ${renderer.label} body`)
       }
       console.info('[dsh-code-viewer] registered', RENDERERS.map(item => item.label).join(', '))
+
+      // The Changes tab: a read-only source-control view over the session's work tree.
+      ctx.effect(() => ctx.sidebarRightTabs.register({
+        id: CHANGES_KIND,
+        kind: CHANGES_KIND,
+        multiple: false,
+        priority: 'builtin',
+        title: () => '变更',
+        guide: [{
+          id: 'changes',
+          order: 30,
+          title: () => '变更',
+          description: () => '查看工作区未提交的变更',
+        }],
+      }), 'code-viewer: changes tab')
+
+      ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
+        name: 'sidebar.right.pane.tab',
+        key: CHANGES_KIND,
+        locale: NS,
+        inject: () => ({ sidebarRight: ctx.sidebarRight }),
+      }, ChangesPanel)), 'code-viewer: changes body')
 
       // Host `sidebar.files.navigator` is a single-seat factory — a second
       // registerFactory throws. Styles hide that host tree beside our body;

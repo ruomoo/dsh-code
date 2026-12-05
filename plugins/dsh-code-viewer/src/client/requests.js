@@ -14,6 +14,11 @@ export const ROUTES = {
   hover: '/plugin/code-viewer/hover',
   gitStatus: '/plugin/code-viewer/git-status',
   diff: '/plugin/code-viewer/diff',
+  changes: '/plugin/code-viewer/changes',
+  diffText: '/plugin/code-viewer/diff-text',
+  branches: '/plugin/code-viewer/branches',
+  checkout: '/plugin/code-viewer/checkout',
+  commit: '/plugin/code-viewer/commit',
 }
 
 /**
@@ -147,5 +152,59 @@ export function diffOf(target) {
   return queryHost(ROUTES.diff, {
     sessionId: target.sessionId,
     filePath: target.path,
+  })
+}
+
+/**
+ * Read the session's working-tree changes.
+ * @param {string} sessionId - session that owns the workspace.
+ * @returns {Promise<{ managed: boolean, branch: string | null, files: object[] }>} the host answer.
+ */
+export function changesOf(sessionId) {
+  return queryHost(ROUTES.changes, { sessionId })
+}
+
+/**
+ * Read one file's unified diff against HEAD.
+ * @param {string} sessionId - session that owns the workspace.
+ * @param {string} filePath - workspace-relative or absolute file path.
+ * @returns {Promise<{ managed: boolean, untracked: boolean, path: string, text: string }>} the host answer.
+ */
+export function diffTextOf(sessionId, filePath) {
+  return queryHost(ROUTES.diffText, { sessionId, filePath })
+}
+
+/**
+ * Read the workspace's local branches.
+ * @param {string} sessionId - session that owns the workspace.
+ * @returns {Promise<{ managed: boolean, current: string | null, branches: string[] }>} the host answer.
+ */
+export function branchesOf(sessionId) {
+  return queryHost(ROUTES.branches, { sessionId })
+}
+
+/**
+ * Switch the workspace to one local branch.
+ * @param {string} sessionId - session that owns the workspace.
+ * @param {string} branch - the local branch to check out.
+ * @returns {Promise<{ ok: boolean, branch: string, message?: string }>} the host answer.
+ */
+export function checkout(sessionId, branch) {
+  return queryHost(ROUTES.checkout, { sessionId, branch })
+}
+
+/**
+ * Stage all changes and commit; optionally create the branch first and push after.
+ * @param {string} sessionId - session that owns the workspace.
+ * @param {object} options - message, branch (empty for current), push flag.
+ * @returns {Promise<{ ok: boolean, steps: string[], message?: string }>} the host answer.
+ */
+export function commitChanges(sessionId, { message = '', mode = 'commit', push = false, files = [] }) {
+  return queryHost(ROUTES.commit, {
+    sessionId,
+    mode,
+    ...message.length === 0 ? {} : { message },
+    ...push ? { push: '1' } : {},
+    ...files.length === 0 ? {} : { files: JSON.stringify(files) },
   })
 }

@@ -92,6 +92,11 @@ async function gitStatusOf(ctx, params, signal) {
   for (const line of stdout.split('\n')) {
     if (line.length < 4) continue
     const mark = porcelainMark(line[0], line[1])
+    const indexMark = line[0]
+    const workMark = line[1]
+    const untracked = indexMark === '?' || workMark === '?'
+    const staged = !untracked && indexMark !== ' '
+    const unstaged = !untracked && workMark !== ' '
     let path = line.slice(3)
     // Rename lines are `R  old -> new`; --no-renames avoids that. Still strip quotes.
     if (path.startsWith('"') && path.endsWith('"')) {
@@ -154,6 +159,359 @@ async function diffOf(ctx, params, signal) {
     })
   }
   return { managed: true, untracked: false, hunks }
+}
+
+/**
+ * Working-tree changes for one session: every changed path with its porcelain
+ * status and its added/removed line counts against HEAD.
+ * @param {object} ctx - host context.
+ * @param {Map<string, string>} params - must include sessionId.
+ * @param {AbortSignal} signal - request lifetime.
+ */
+async function changesOf(ctx, params, signal) {
+  const sessionId = params.get('sessionId')
+  if (sessionId === undefined) throw new BadRequest('parameter "sessionId" is required')
+  const { workspaceRoot } = await workspaceOf(ctx, sessionId, signal)
+  try {
+    await execFileAsync('git', ['-C', workspaceRoot, 'rev-parse', '--is-inside-work-tree'], { signal, timeout: 5000 })
+  } catch {
+    return { managed: false, branch: null, files: [] }
+  }
+  let branch = null
+  try {
+    const head = await execFileAsync('git', ['-C', workspaceRoot, 'rev-parse', '--abbrev-ref', 'HEAD'], { signal, timeout: 5000 })
+    branch = head.stdout.trim() || null
+  } catch {
+    branch = null
+  }
+  let statusOut = ''
+  try {
+    const result = await execFileAsync('git', ['-C', workspaceRoot, 'status', '--porcelain', '-u', '--no-renames'], { signal, timeout: 15000, maxBuffer: 8 * 1024 * 1024 })
+    statusOut = result.stdout
+  } catch {
+    return { managed: true, branch, files: [] }
+  }
+  const counts = new Map()
+  try {
+    const result = await execFileAsync('git', ['-C', workspaceRoot, 'diff', '--numstat', 'HEAD'], { signal, timeout: 15000, maxBuffer: 8 * 1024 * 1024 })
+    for (const line of result.stdout.split('\n')) {
+      const parts = line.split('\t')
+      if (parts.length < 3) continue
+      const added = parts[0] === '-' ? null : Number(parts[0])
+      const removed = parts[1] === '-' ? null : Number(parts[1])
+      counts.set(parts[2], { added, removed })
+    }
+  } catch {
+    // No HEAD yet: every file simply has no counts.
+  }
+  const files = []
+  for (const line of statusOut.split('\n')) {
+    if (line.length < 4) continue
+    const mark = porcelainMark(line[0], line[1])
+    const indexMark = line[0]
+    const workMark = line[1]
+    const untracked = indexMark === '?' || workMark === '?'
+    const staged = !untracked && indexMark !== ' '
+    const unstaged = !untracked && workMark !== ' '
+    let path = line.slice(3)
+    if (path.startsWith('"') && path.endsWith('"')) {
+      try { path = JSON.parse(path) } catch { path = path.slice(1, -1) }
+    }
+    if (path.length === 0) continue
+    let count = counts.get(path) ?? { added: null, removed: null }
+    if (untracked) {
+      // `git diff` says nothing about untracked files; count their lines instead.
+      try {
+        const text = await readFile(join(workspaceRoot, path), 'utf8')
+        count = { added: text.split('\n').length, removed: 0 }
+      } catch {
+        count = { added: null, removed: null }
+      }
+    }
+    files.push({
+      path,
+      status: mark === '?' ? 'U' : mark,
+      staged,
+      unstaged,
+      untracked,
+      added: count.added,
+      removed: count.removed,
+    })
+  }
+  return { managed: true, branch, files }
+}
+
+/**
+ * One file's unified diff against HEAD, as text for the diff tab.
+ * Untracked files are diffed against the empty file so they still read as a
+ * new-file patch.
+ * @param {object} ctx - host context.
+ * @param {Map<string, string>} params - sessionId and filePath.
+ * @param {AbortSignal} signal - request lifetime.
+ */
+async function diffTextOf(ctx, params, signal) {
+  const sessionId = params.get('sessionId')
+  const filePath = params.get('filePath')
+  if (sessionId === undefined) throw new BadRequest('parameter "sessionId" is required')
+  if (filePath === undefined) throw new BadRequest('parameter "filePath" is required')
+  const { workspaceRoot } = await workspaceOf(ctx, sessionId, signal)
+  try {
+    await execFileAsync('git', ['-C', workspaceRoot, 'rev-parse', '--is-inside-work-tree'], { signal, timeout: 5000 })
+  } catch {
+    return { managed: false, text: '', path: filePath }
+  }
+  let untracked = false
+  try {
+    await execFileAsync('git', ['-C', workspaceRoot, 'ls-files', '--error-unmatch', '--', filePath], { signal, timeout: 5000 })
+  } catch {
+    untracked = true
+  }
+  const args = untracked
+    ? ['-C', workspaceRoot, 'diff', '--no-color', '--no-index', '--', '/dev/null', filePath]
+    : ['-C', workspaceRoot, 'diff', '--no-color', 'HEAD', '--', filePath]
+  try {
+    const result = await execFileAsync('git', args, { signal, timeout: 15000, maxBuffer: 16 * 1024 * 1024 })
+    return { managed: true, untracked, path: filePath, text: result.stdout }
+  } catch (error) {
+    // `git diff --no-index` exits 1 whenever the files differ; stdout still holds the patch.
+    const stdout = typeof error?.stdout === 'string' ? error.stdout : ''
+    if (stdout.length > 0) return { managed: true, untracked, path: filePath, text: stdout }
+    return { managed: true, untracked, path: filePath, text: '' }
+  }
+}
+
+/**
+ * Local branches of the session workspace, with the checked-out one.
+ * @param {object} ctx - host context.
+ * @param {Map<string, string>} params - must include sessionId.
+ * @param {AbortSignal} signal - request lifetime.
+ */
+async function branchesOf(ctx, params, signal) {
+  const sessionId = params.get('sessionId')
+  if (sessionId === undefined) throw new BadRequest('parameter "sessionId" is required')
+  const { workspaceRoot } = await workspaceOf(ctx, sessionId, signal)
+  try {
+    const result = await execFileAsync('git', ['-C', workspaceRoot, 'branch', '--format=%(refname:short)'], { signal, timeout: 10000 })
+    const current = await execFileAsync('git', ['-C', workspaceRoot, 'rev-parse', '--abbrev-ref', 'HEAD'], { signal, timeout: 5000 })
+    return {
+      managed: true,
+      current: current.stdout.trim(),
+      branches: result.stdout.split('\n').map(name => name.trim()).filter(name => name.length > 0),
+    }
+  } catch {
+    return { managed: false, current: null, branches: [] }
+  }
+}
+
+/**
+ * Switch the workspace to a local branch.
+ * @param {object} ctx - host context.
+ * @param {Map<string, string>} params - sessionId and branch.
+ * @param {AbortSignal} signal - request lifetime.
+ */
+async function checkoutOf(ctx, params, signal) {
+  const sessionId = params.get('sessionId')
+  const branch = params.get('branch')
+  if (sessionId === undefined) throw new BadRequest('parameter "sessionId" is required')
+  if (branch === undefined || branch.length === 0) throw new BadRequest('parameter "branch" is required')
+  const { workspaceRoot } = await workspaceOf(ctx, sessionId, signal)
+  const local = await branchesOf(ctx, { get: key => (key === 'sessionId' ? sessionId : undefined) }, signal)
+  if (!local.branches.includes(branch)) throw new BadRequest(`"${branch}" is not a local branch of this workspace`)
+  try {
+    await execFileAsync('git', ['-C', workspaceRoot, 'checkout', branch], { signal, timeout: 30000, maxBuffer: 8 * 1024 * 1024 })
+    return { ok: true, branch }
+  } catch (error) {
+    const message = (typeof error?.stderr === 'string' && error.stderr.trim().length > 0)
+      ? error.stderr.trim()
+      : `git checkout failed: ${error instanceof Error ? error.message : String(error)}`
+    return { ok: false, branch, message }
+  }
+}
+
+/** @type {object | null} the host's LLM service, once available. */
+let llmService = null
+
+/** Model the session last chose or used, read from the raw event payloads. */
+async function sessionModelOf(ctx, sessionId, signal) {
+  try {
+    const events = await ctx.sessionQuery.listEvents(sessionId)
+    const wanted = (type) => {
+      for (let index = events.length - 1; index >= 0; index -= 1) {
+        if (events[index].type === type) return events[index].seq
+      }
+      return null
+    }
+    const read = async (seq) => {
+      const window = await ctx.sessionQuery.readEvent({ sessionId, seq }, signal)
+      return window?.target?.data ?? null
+    }
+    // An explicit choice applies from the next step on.
+    const chosenSeq = wanted('model/selection')
+    if (chosenSeq !== null) {
+      const data = await read(chosenSeq)
+      if (data?.provider && data?.model) return { provider: data.provider, model: data.model }
+      if (data?.selection?.provider && data?.selection?.model) {
+        return { provider: data.selection.provider, model: data.selection.model }
+      }
+    }
+    // Otherwise the last real request header records what was used.
+    const headerSeq = wanted('request/header')
+    if (headerSeq !== null) {
+      const data = await read(headerSeq)
+      const header = data?.header ?? data
+      const selection = header?.selection ?? header
+      if (selection?.provider && selection?.model) {
+        return { provider: selection.provider, model: selection.model }
+      }
+    }
+  } catch (error) {
+    console.warn('[code-viewer] model lookup failed', error instanceof Error ? error.message : error)
+  }
+  return null
+}
+
+/**
+ * Ask the session's model for a one-line commit subject describing this change.
+ * The input is the session's own title plus the changed paths, not the patch.
+ * @returns {Promise<string | null>} a subject, or null when unavailable.
+ */
+async function semanticSubject(ctx, sessionId, files, fallbackTitle, signal) {
+  if (llmService === null) return { subject: null, reason: 'LLM 服务不可用，无法生成提交信息' }
+  const model = await sessionModelOf(ctx, sessionId, signal)
+  if (model === null) return { subject: null, reason: '未找到当前会话使用的模型，无法生成提交信息' }
+  let title = fallbackTitle
+  try {
+    const read = await ctx.sessionQuery.readTitle(sessionId, signal)
+    if (typeof read === 'string' && read.trim().length > 0) title = read.trim()
+  } catch {
+    // The title is optional context.
+  }
+  const prompt = [
+    title.length > 0 ? `会话主题：${title}` : '',
+    `本次改动文件（${files.length} 个）：`,
+    ...files.slice(0, 20).map(file => `- ${file}`),
+  ].filter(line => line !== '').join('\n')
+  let text = ''
+  let finish = null
+  const seen = new Set()
+  try {
+    for await (const chunk of llmService.stream({
+      provider: model.provider,
+      model: model.model,
+      system: '你是提交信息生成器。只输出一句中文 commit subject，不超过 50 字，不要引号、不要句号、不要任何解释。',
+      messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
+      temperature: 0,
+      maxTokens: 512,
+    })) {
+      seen.add(chunk?.type)
+      if (chunk?.type === 'text-delta' && typeof chunk.text === 'string') text += chunk.text
+      if (chunk?.type === 'block-end' && chunk.block?.type === 'text' && typeof chunk.block.text === 'string') {
+        if (text.length === 0) text = chunk.block.text
+      }
+      if (chunk?.type === 'finish') finish = chunk.reason?.kind ?? null
+    }
+  } catch (error) {
+    return { subject: null, reason: `生成提交信息失败：${error instanceof Error ? error.message : String(error)}` }
+  }
+  const line = text.split('\n').map(part => part.trim()).find(part => part.length > 0) ?? ''
+  const cleaned = line.replace(/^["'“”]+|["'“”]+$/g, '').replace(/[。.]$/, '').trim()
+  if (cleaned.length === 0) {
+    // Diagnostics stay in the console; the toast only carries the outcome.
+    console.warn('[code-viewer] empty commit subject', {
+      finish, chunks: [...seen], model, textLength: text.length,
+    })
+    return {
+      subject: null,
+      reason: finish === 'max-tokens'
+        ? '模型输出被截断，未能生成提交信息'
+        : '模型没有返回提交信息',
+    }
+  }
+  return { subject: cleaned.slice(0, 72), reason: null }
+}
+
+/** @returns {Promise<string[]>} every path the work tree reports as changed. */
+async function changedPaths(workspaceRoot, signal) {
+  try {
+    const out = await gitIn(workspaceRoot, ['status', '--porcelain', '-u'], signal)
+    return out.split('\n')
+      .filter(line => line.length > 3)
+      .map(line => line.slice(3).trim().replace(/^"|"$/g, ''))
+      .filter(path => path.length > 0)
+  } catch {
+    return []
+  }
+}
+
+/** Run one git command in the workspace and normalize its failure text. */
+async function gitIn(workspaceRoot, args, signal, timeout = 60000) {
+  const result = await execFileAsync('git', ['-C', workspaceRoot, ...args], { signal, timeout, maxBuffer: 16 * 1024 * 1024 })
+  return result.stdout
+}
+
+/**
+ * Stage everything and commit, optionally on a new branch, optionally pushing.
+ * @param {object} ctx - host context.
+ * @param {Map<string, string>} params - sessionId, message, and optional branch/push flags.
+ * @param {AbortSignal} signal - request lifetime.
+ */
+async function commitOf(ctx, params, signal) {
+  const sessionId = params.get('sessionId')
+  const mode = params.get('mode') ?? 'commit'
+  if (sessionId === undefined) throw new BadRequest('parameter "sessionId" is required')
+  let message = (params.get('message') ?? '').trim()
+  const branch = params.get('branch') ?? ''
+  const push = mode === 'push' || params.get('push') === '1'
+  const filesParam = params.get('files') ?? ''
+  let files = []
+  const filesSpecified = filesParam.length > 0
+  if (filesSpecified) {
+    try {
+      const parsed = JSON.parse(filesParam)
+      if (Array.isArray(parsed)) files = parsed.filter(item => typeof item === 'string' && item.length > 0)
+    } catch {
+      throw new BadRequest('parameter "files" must be a JSON array of paths')
+    }
+    if (files.length === 0) throw new BadRequest('no files were selected to commit')
+  }
+  const { workspaceRoot } = await workspaceOf(ctx, sessionId, signal)
+  const steps = []
+  try {
+    if (branch.length > 0) {
+      await gitIn(workspaceRoot, ['checkout', '-b', branch], signal)
+      steps.push(`created branch ${branch}`)
+    }
+    if (mode !== 'push') {
+      // The message is produced before anything is staged, so a generation
+      // failure leaves the work tree untouched.
+      if (message.length === 0) {
+        const targets = files.length > 0 ? files : await changedPaths(workspaceRoot, signal)
+        const outcome = await semanticSubject(ctx, sessionId, targets, '', signal)
+        if (outcome.subject === null) return { ok: false, steps, message: outcome.reason }
+        message = outcome.subject
+      }
+      if (files.length > 0) await gitIn(workspaceRoot, ['add', '-A', '--', ...files], signal)
+      else await gitIn(workspaceRoot, ['add', '-A'], signal)
+      const output = await gitIn(workspaceRoot, ['commit', '-m', message], signal)
+      steps.push(output.trim().split('\n')[0])
+    }
+    if (push) {
+      try {
+        await gitIn(workspaceRoot, ['push'], signal, 120000)
+      } catch {
+        await gitIn(workspaceRoot, ['push', '-u', 'origin', 'HEAD'], signal, 120000)
+      }
+      steps.push('pushed')
+    }
+    return { ok: true, steps }
+  } catch (error) {
+    const text = (typeof error?.stderr === 'string' && error.stderr.trim().length > 0)
+      ? error.stderr.trim()
+      : (typeof error?.stdout === 'string' && error.stdout.trim().length > 0)
+        ? error.stdout.trim()
+        : (error instanceof Error ? error.message : String(error))
+    return { ok: false, steps, message: text }
+  }
 }
 
 /** Static root of the optional Monaco renderer (its AMD build). */
@@ -365,6 +723,15 @@ async function hover(ctx, params, signal) {
  * @param {object} ctx - host plugin context.
  */
 export function apply(ctx) {
+  // The LLM service is optional: a child scope acquires it for semantic commit
+  // subjects without gating the plugin when the composition has none.
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['llm'], (scoped) => {
+      llmService = scoped.llm
+      scoped.effect(() => () => { llmService = null }, 'code-viewer: llm')
+    })
+  }
+
   // Persist the boot-graph row for @local/dsh-code-viewer so we can diagnose
   // desktop loads without scraping the authenticated index HTML.
   try {
@@ -447,6 +814,11 @@ export function apply(ctx) {
   queryRoute('hover', (params, signal) => hover(ctx, params, signal))
   queryRoute('git-status', (params, signal) => gitStatusOf(ctx, params, signal))
   queryRoute('diff', (params, signal) => diffOf(ctx, params, signal))
+  queryRoute('changes', (params, signal) => changesOf(ctx, params, signal))
+  queryRoute('diff-text', (params, signal) => diffTextOf(ctx, params, signal))
+  queryRoute('branches', (params, signal) => branchesOf(ctx, params, signal))
+  queryRoute('checkout', (params, signal) => checkoutOf(ctx, params, signal))
+  queryRoute('commit', (params, signal) => commitOf(ctx, params, signal))
 
   // Optional Monaco renderer: serve its AMD build from the plugin's own install.
   // The client loads it lazily, so the main bundle stays small and pages that

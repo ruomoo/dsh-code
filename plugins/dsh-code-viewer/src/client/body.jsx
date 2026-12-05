@@ -10,7 +10,7 @@ import { languageFor } from './codemirror.js'
 import { createMonacoEngine } from './monaco.js'
 import { createFilesPanel } from './files/panel.jsx'
 import { diffOf, fileAddress, hoverAt, listDirectory, navigate, parseAddress } from './requests.js'
-import { Crumbs, DirectoryMenu, HoverTip, MenuShell, ReferencesPanel, SymbolMenu, TerminalButton } from './chrome.jsx'
+import { ChangesButton, Crumbs, DirectoryMenu, HoverTip, MenuShell, ReferencesPanel, SymbolMenu, TerminalButton } from './chrome.jsx'
 
 /**
  * Coerce a navigation coordinate from the host. Some hosts pass numbers; others
@@ -186,6 +186,12 @@ export function createCodeView(createEngine, ctx, rendererLabels = []) {
       info.tab.actions.openTab('terminal', {})
     }, [info])
 
+    /** Open the read-only Changes tab for this session. */
+    const onChanges = useCallback(() => {
+      if (target === null) return
+      ctx.sidebarRight.openTabIn(target.sessionId, 'code-changes', {})
+    }, [target?.sessionId])
+
     /** The symbol menu trigger at the row's end. */
     const onSymbols = useCallback((event) => {
       const rect = event.currentTarget.getBoundingClientRect()
@@ -222,7 +228,10 @@ export function createCodeView(createEngine, ctx, rendererLabels = []) {
       if (viewer !== undefined) viewer.insertAdjacentElement('afterend', terminalHost)
       else header.appendChild(terminalHost)
       const terminalHostRoot = ReactDOM.createRoot(terminalHost)
-      terminalHostRoot.render(<TerminalButton t={t} onOpen={onTerminal} />)
+      terminalHostRoot.render(<>
+        <ChangesButton t={t} onOpen={onChanges} />
+        <TerminalButton t={t} onOpen={onTerminal} />
+      </>)
       terminalRoots.current = terminalHostRoot
       setCrumbsMounted(true)
       return () => {
@@ -437,6 +446,7 @@ export function createCodeView(createEngine, ctx, rendererLabels = []) {
               onSymbols={onSymbols}
               t={t}
             />
+            <ChangesButton t={t} onOpen={onChanges} />
             <TerminalButton t={t} onOpen={onTerminal} />
           </div>
         )}

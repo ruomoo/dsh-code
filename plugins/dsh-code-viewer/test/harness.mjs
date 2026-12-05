@@ -88,6 +88,8 @@ const report = await page.evaluate(async (text) => {
   const module = factory(spec => {
     if (spec === 'react') return React
     if (spec === 'react-dom/client') return { createRoot: window.__TEST__.createRoot }
+    // The harness has no host primitives; the plugin must work without them.
+    if (spec === '@deepseek-ai/dsh-client-ui-primitives') return {}
     throw new Error(`unexpected require ${spec}`)
   })
   check('factory returns inject + apply', Array.isArray(module.inject) && typeof module.apply === 'function')
@@ -233,7 +235,7 @@ const report = await page.evaluate(async (text) => {
   check('breadcrumb lives in the preview header', document.querySelector('#hdr .cv-crumbs-host .cv-crumbs') !== null)
   check('framework path row is replaced', document.querySelector('#hdr [data-textpreview-path]').style.display === 'none')
   check('body adds no second row', container.querySelector('.cv-bar') === null)
-  document.querySelector('.cv-term')?.click()
+  document.querySelector('.cv-terminal-btn')?.click()
   await wait(100)
   check('terminal control opens a terminal tab', terminalOpens.some(entry => entry.kind === 'terminal'), JSON.stringify(terminalOpens))
   const header = document.querySelector('#hdr')

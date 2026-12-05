@@ -7,13 +7,15 @@
  */
 export let React
 export let ReactDOM
+export let primitives
 
 /**
  * Record the host React values.
  * @param {object} react - the browser module table's React.
  * @param {object} reactDom - its `react-dom/client` entry.
  */
-export function installReact(react, reactDom) {
+export function installReact(react, reactDom, primitivesModule) {
   React = react
   ReactDOM = reactDom
+  primitives = primitivesModule
 }

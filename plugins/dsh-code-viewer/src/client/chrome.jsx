@@ -239,13 +239,31 @@ export function ReferencesPanel({ refs, t, onOpen, onClose }) {
  */
 export function TerminalButton({ t, onOpen }) {
   return (
-    <button className="cv-term" title={t('terminal')} aria-label={t('terminal')} onClick={onOpen}>
+    <button className="cv-term cv-terminal-btn" title={t('terminal')} aria-label={t('terminal')} onClick={onOpen}>
       {/* 16px canvas, glyph fills most of it — matches host toolbar icon weight. */}
       <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"
         strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <rect x="1.5" y="2" width="13" height="12" rx="2" />
         <path d="M4.25 5.75 6.75 8l-2.5 2.25" />
         <path d="M8.25 10.25h3.5" />
+      </svg>
+    </button>
+  )
+}
+
+/**
+ * Opens the Changes tab: a branch glyph beside the viewer controls.
+ * @param {object} props - copy and the open handler.
+ * @returns {object} a compact icon button.
+ */
+export function ChangesButton({ t, onOpen }) {
+  return (
+    <button className="cv-term cv-changes-btn" title={t('changes')} aria-label={t('changes')} onClick={onOpen}>
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <circle cx="4.5" cy="3.5" r="1.6" stroke="currentColor" strokeWidth="1.2" />
+        <circle cx="4.5" cy="12.5" r="1.6" stroke="currentColor" strokeWidth="1.2" />
+        <circle cx="11.5" cy="6.5" r="1.6" stroke="currentColor" strokeWidth="1.2" />
+        <path d="M4.5 5.1v5.8M11.5 8.1c0 2.2-2.6 2.6-4.4 3.2" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
       </svg>
     </button>
   )

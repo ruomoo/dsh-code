@@ -1,0 +1,551 @@
+/**
+ * The Changes tab: every working-tree change of the session in file-tree order,
+ * with the git status letter, added/removed counts, and an inline diff under the
+ * selected row.
+ */
+import { React, primitives } from '../context.js'
+import { branchesOf, changesOf, checkout, commitChanges, diffTextOf, fileAddress } from '../requests.js'
+
+/** Natural, case-insensitive order over path segments, like the file tree. */
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
+
+/**
+ * Compare two workspace paths segment by segment, so a directory's files stay
+ * together in tree order rather than plain string order.
+ * @param {string} left - one path.
+ * @param {string} right - the other.
+ * @returns {number} sort order.
+ */
+function byTreeOrder(left, right) {
+  const a = left.split('/')
+  const b = right.split('/')
+  for (let index = 0; index < Math.min(a.length, b.length); index += 1) {
+    if (a[index] === b[index]) continue
+    // A segment that has more path below it is a directory: directories come first.
+    const aDir = index < a.length - 1
+    const bDir = index < b.length - 1
+    if (aDir !== bDir) return aDir ? -1 : 1
+    return collator.compare(a[index], b[index])
+  }
+  return a.length - b.length
+}
+
+/**
+ * Build a directory tree from changed file paths.
+ * @param {object[]} files - changed files, each with a path.
+ * @returns {object[]} root nodes, directories before files, tree order.
+ */
+function buildTree(files) {
+  const root = { children: new Map() }
+  for (const file of files) {
+    const parts = file.path.split('/')
+    let node = root
+    let walked = ''
+    for (let index = 0; index < parts.length; index += 1) {
+      const part = parts[index]
+      walked = walked === '' ? part : `${walked}/${part}`
+      const last = index === parts.length - 1
+      if (!node.children.has(part)) {
+        node.children.set(part, { name: part, path: walked, children: new Map(), file: last ? file : null })
+      } else if (last) {
+        node.children.get(part).file = file
+      }
+      node = node.children.get(part)
+    }
+  }
+  const toList = (node) => [...node.children.values()]
+    .sort((left, right) => {
+      const leftDir = left.children.size > 0 ? 0 : 1
+      const rightDir = right.children.size > 0 ? 0 : 1
+      return leftDir - rightDir || collator.compare(left.name, right.name)
+    })
+  const convert = (node) => ({
+    ...node,
+    entries: node.children.size === 0 ? [] : convertChildren(node),
+  })
+  const convertChildren = (node) => toList(node).map(child => convert(child))
+  return convertChildren(root)
+}
+
+/** Lines of a patch that are git bookkeeping rather than content. */
+const PATCH_HEADERS = [
+  'diff --git ', 'index ', 'new file mode ', 'deleted file mode ', 'old mode ', 'new mode ',
+  'similarity index ', 'rename from ', 'rename to ', '--- ', '+++ ', '\\ No newline',
+]
+
+/** @param {string} text - a unified patch. @returns {string[]} its content lines. */
+function contentLines(text) {
+  return text.split('\n').filter(line => !PATCH_HEADERS.some(prefix => line.startsWith(prefix)))
+}
+
+/** Status letter to the class that colours it like VS Code. */
+function statusClass(status) {
+  return `cv-changes-status cv-changes-${status === 'U' ? 'U' : status}`
+}
+
+/**
+ * One file's diff, drawn under its row.
+ * @param {object} props - session, path, and copy.
+ * @returns {object} the diff block.
+ */
+function DiffBlock({ sessionId, path, t }) {
+  const { useEffect, useState } = React
+  const [state, setState] = useState({ loading: true, lines: [], error: null })
+  useEffect(() => {
+    let cancelled = false
+    diffTextOf(sessionId, path).then((result) => {
+      if (cancelled) return
+      const lines = contentLines(result.text ?? '')
+      if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop()
+      setState({ loading: false, lines, error: null })
+    }).catch((error) => {
+      if (!cancelled) setState({ loading: false, lines: [], error: String(error?.message ?? error) })
+    })
+    return () => { cancelled = true }
+  }, [sessionId, path])
+
+  if (state.loading) return <div className="cv-diff-inline"><div className="cv-files-note">{t('loading')}</div></div>
+  if (state.error !== null) return <div className="cv-diff-inline"><div className="cv-files-note">{state.error}</div></div>
+  if (state.lines.length === 0) return <div className="cv-diff-inline"><div className="cv-files-note">{t('noChanges')}</div></div>
+  let newLine = 0
+  return (
+    <div className="cv-diff-inline">
+      {state.lines.map((line, index) => {
+        const kind = line.startsWith('@@') ? 'hunk' : line.startsWith('+') ? 'add' : line.startsWith('-') ? 'del' : 'ctx'
+        let number = null
+        if (kind === 'hunk') {
+          const match = /@@ -\d+(?:,\d+)? \+(\d+)/.exec(line)
+          if (match !== null) newLine = Number(match[1])
+        } else if (kind === 'add' || kind === 'ctx') {
+          number = newLine
+          newLine += 1
+        }
+        return (
+          <div key={index} className={`cv-diff-line cv-diff-${kind}`}>
+            <span className="cv-diff-num">{number === null ? '' : number}</span>
+            <span className="cv-diff-text">{line === '' ? ' ' : line}</span>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+/**
+ * @param {object} props - slot props: the session and the sidebar face.
+ * @returns {object} the changes list.
+ */
+export function ChangesPanel(props) {
+  const { useCallback, useEffect, useRef, useState } = React
+  const sessionId = props.sessionId ?? props.useTabInfo?.()?.sidebar?.sessionId ?? null
+  const t = props.t ?? (key => key)
+  const [state, setState] = useState({ loading: true, managed: true, branch: null, files: [], error: null })
+  const [collapsed, setCollapsed] = useState(() => new Set())
+  const [branches, setBranches] = useState({ current: null, list: [] })
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [branchError, setBranchError] = useState(null)
+  const [scope, setScope] = useState('all')
+  const [scopeOpen, setScopeOpen] = useState(false)
+  const [copiedPath, setCopiedPath] = useState(null)
+  const [commitOpen, setCommitOpen] = useState(false)
+  const [commitBusy, setCommitBusy] = useState(false)
+  const [toast, setToast] = useState(null)
+  const HostToast = primitives?.Toast
+  const [closedDirs, setClosedDirs] = useState(() => new Set())
+  const [unchecked, setUnchecked] = useState(() => new Set())
+  const [flashPath, setFlashPath] = useState(null)
+  const listRef = useRef(null)
+  const timer = useRef(0)
+
+  const load = useCallback(async () => {
+    if (sessionId === null) return
+    try {
+      const result = await changesOf(sessionId)
+      setState({ loading: false, managed: result.managed, branch: result.branch, files: result.files, error: null })
+    } catch (error) {
+      setState(previous => ({ ...previous, loading: false, error: String(error?.message ?? error) }))
+    }
+  }, [sessionId])
+
+  useEffect(() => {
+    if (sessionId === null) return
+    branchesOf(sessionId).then((result) => {
+      setBranches({ current: result.current, list: result.branches })
+    }).catch(() => {})
+  }, [sessionId])
+
+  const switchBranch = async (branch) => {
+    setMenuOpen(false)
+    if (sessionId === null) return
+    try {
+      const result = await checkout(sessionId, branch)
+      if (result.ok !== true) {
+        setBranchError(result.message ?? 'checkout failed')
+        return
+      }
+      setBranchError(null)
+      const next = await branchesOf(sessionId)
+      setBranches({ current: next.current, list: next.branches })
+      await load()
+    } catch (error) {
+      setBranchError(String(error?.message ?? error))
+    }
+  }
+
+  useEffect(() => {
+    void load()
+    timer.current = window.setInterval(() => { void load() }, 10000)
+    return () => window.clearInterval(timer.current)
+  }, [load])
+
+  const openFile = (path) => {
+    if (sessionId === null) return
+    props.sidebarRight?.openResource?.(fileAddress(sessionId, path), { revealIfOpened: true })
+  }
+
+  const toggleDiff = (path) => {
+    setCollapsed((current) => {
+      const next = new Set(current)
+      if (next.has(path)) next.delete(path)
+      else next.add(path)
+      return next
+    })
+  }
+
+  /** Files of one scope: everything uncommitted, staged, worktree edits, or untracked. */
+  const filesFor = (value) => state.files.filter((file) => {
+    if (value === 'unstaged') return file.unstaged === true || file.untracked === true
+    if (value === 'staged') return file.staged === true
+    if (value === 'untracked') return file.untracked === true
+    return true
+  })
+  const scoped = filesFor(scope)
+  // Copy the same content the row shows: the patch without git's own headers.
+  const copyDiff = async (path) => {
+    if (sessionId === null) return
+    // Immediate feedback; the clipboard write settles afterwards.
+    setCopiedPath(path)
+    window.setTimeout(() => setCopiedPath(current => current === path ? null : current), 700)
+    try {
+      const result = await diffTextOf(sessionId, path)
+      const text = contentLines(result.text ?? '').join('\n').trimEnd()
+      if (navigator.clipboard?.writeText !== undefined) {
+        await navigator.clipboard.writeText(text)
+      } else {
+        const area = document.createElement('textarea')
+        area.value = text
+        document.body.appendChild(area)
+        area.select()
+        document.execCommand('copy')
+        area.remove()
+      }
+    } catch {
+      setCopiedPath(null)
+    }
+  }
+
+  /** Show the host's own toast; it handles placement, timing, and dismissal. */
+  const showToast = (message, ok) => {
+    setToast({ message, ok })
+  }
+
+  /** Commit the work tree, optionally on a new branch and/or pushed. */
+  const runCommit = async ({ push, mode = 'commit' }) => {
+    setCommitOpen(false)
+    if (sessionId === null) return
+    setCommitBusy(true)
+    try {
+      const files = scoped.filter(file => !unchecked.has(file.path)).map(file => file.path)
+      if (files.length === 0) {
+        showToast(t('needSelection'), false)
+        return
+      }
+      // No message: the host summarises the staged diff itself.
+      const result = await commitChanges(sessionId, { mode, push, files })
+      if (result.ok === true) {
+        showToast(t('commitDone'), true)
+        const next = await branchesOf(sessionId)
+        setBranches({ current: next.current, list: next.branches })
+        await load()
+      } else {
+        showToast(result.message ?? t('commitFailed'), false)
+      }
+    } catch (error) {
+      showToast(String(error?.message ?? error), false)
+    } finally {
+      setCommitBusy(false)
+    }
+  }
+
+  const added = scoped.reduce((total, file) => total + (file.added ?? 0), 0)
+  const removed = scoped.reduce((total, file) => total + (file.removed ?? 0), 0)
+  const ordered = [...scoped].sort((left, right) => byTreeOrder(left.path, right.path))
+  const tree = buildTree(ordered)
+  const selectedCount = scoped.filter(file => !unchecked.has(file.path)).length
+  const allCollapsed = ordered.length > 0 && ordered.every(file => collapsed.has(file.path))
+
+  /** Expand or collapse every file's diff at once. */
+  const toggleAll = () => {
+    setCollapsed(allCollapsed ? new Set() : new Set(ordered.map(file => file.path)))
+  }
+
+  /** One file row: chevron for its diff, the path, stats, and the copy button. */
+  /** Paths under one directory node. */
+  const pathsUnder = (node) => (node.children.size > 0
+    ? [...node.children.values()].flatMap(child => pathsUnder(child))
+    : [node.file.path])
+
+  /** Toggle one file's selection. */
+  const toggleFile = (path) => setUnchecked((current) => {
+    const next = new Set(current)
+    if (next.has(path)) next.delete(path)
+    else next.add(path)
+    return next
+  })
+
+  /** Toggle every file under a directory at once. */
+  const toggleDir = (node) => setUnchecked((current) => {
+    const paths = pathsUnder(node)
+    const allChecked = paths.every(path => !current.has(path))
+    const next = new Set(current)
+    for (const path of paths) {
+      if (allChecked) next.add(path)
+      else next.delete(path)
+    }
+    return next
+  })
+
+  /** Scroll the left list to one file and flash it. */
+  const focusRow = (path) => {
+    const list = listRef.current
+    const row = list?.querySelector(`[data-cv-path="${CSS.escape(path)}"]`)
+    if (list !== null && list !== undefined && row !== null && row !== undefined) {
+      // Put the file's own row at the top of the list viewport, not its diff.
+      const offset = row.getBoundingClientRect().top - list.getBoundingClientRect().top
+      list.scrollTo({ top: list.scrollTop + offset, behavior: 'smooth' })
+    }
+    setFlashPath(path)
+    window.setTimeout(() => setFlashPath(current => current === path ? null : current), 1200)
+  }
+
+  /** One directory row of the changed-files tree, with its children when open. */
+  const renderTreeDir = (node, depth) => {
+    const open = !closedDirs.has(node.path)
+    return (
+      <div key={node.path}>
+        <div className="cv-changes-tree-dir" style={{ paddingLeft: `${8 + depth * 14}px` }}>
+        <input type="checkbox" className="cv-changes-tree-check"
+          checked={pathsUnder(node).every(path => !unchecked.has(path))}
+          onChange={() => toggleDir(node)} aria-label={node.path} />
+        <button type="button" className="cv-changes-tree-dirbtn"
+          aria-expanded={open} onClick={() => setClosedDirs((current) => {
+            const next = new Set(current)
+            if (next.has(node.path)) next.delete(node.path)
+            else next.add(node.path)
+            return next
+          })}>
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"
+            style={{ transform: open ? 'rotate(90deg)' : 'none', transition: 'transform .12s ease' }}>
+            <path d="m6.5 4.5 3.5 3.5-3.5 3.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          <span className="cv-changes-tree-name">{node.name}</span>
+        </button>
+        </div>
+        {open ? node.entries.map(child => renderTreeNode(child, depth + 1)) : null}
+      </div>
+    )
+  }
+
+  /** One file row of the changed-files tree. */
+  const renderTreeFile = (file, depth) => (
+    <div key={file.path} className="cv-changes-tree-file" style={{ paddingLeft: `${22 + depth * 14}px` }}>
+      <input type="checkbox" className="cv-changes-tree-check" checked={!unchecked.has(file.path)}
+        onChange={() => toggleFile(file.path)} aria-label={file.path} />
+      <button type="button" className="cv-changes-tree-open" title={file.path} onClick={() => focusRow(file.path)}>
+        <span className={statusClass(file.status)}>{file.status}</span>
+        <span className="cv-changes-tree-name">{file.path.slice(file.path.lastIndexOf('/') + 1)}</span>
+      </button>
+    </div>
+  )
+
+  const renderTreeNode = (node, depth) => (node.children.size > 0 ? renderTreeDir(node, depth) : renderTreeFile(node.file, depth))
+
+  const renderFile = (file) => {
+    const expanded = !collapsed.has(file.path)
+    return (
+      <div key={file.path} className="cv-changes-entry">
+        <div data-cv-path={file.path}
+          className={`cv-changes-row${flashPath === file.path ? ' cv-changes-row-flash' : ''}`}>
+          <button type="button" className={`cv-changes-toggle${expanded ? ' cv-changes-toggle-open' : ''}`}
+            title={expanded ? t('collapseDiff') : t('expandDiff')} aria-expanded={expanded}
+            onClick={() => toggleDiff(file.path)}>
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="m6.5 4.5 3.5 3.5-3.5 3.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
+          <button type="button" className="cv-changes-open" title={file.path} onClick={() => openFile(file.path)}>
+            <span className={statusClass(file.status)}>{file.status}</span>
+            <span className="cv-changes-path">{file.path}</span>
+          </button>
+          {file.added === null ? null : <span className="cv-changes-add">+{file.added}</span>}
+          {file.removed === null ? null : <span className="cv-changes-del">−{file.removed}</span>}
+          <button type="button" className={`cv-changes-copy${copiedPath === file.path ? ' cv-changes-copy-done' : ''}`}
+            title={t('copyDiff')} aria-label={t('copyDiff')} onClick={() => { void copyDiff(file.path) }}>
+            {copiedPath === file.path
+              ? (
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="m3.5 8.5 3 3 6-7" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                )
+              : (
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" stroke="currentColor" strokeWidth="1.2" />
+                  <path d="M10.5 3.5v-1a1 1 0 0 0-1-1h-7a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h1" stroke="currentColor" strokeWidth="1.2" />
+                </svg>
+                )}
+          </button>
+        </div>
+        {expanded && sessionId !== null
+          ? <DiffBlock sessionId={sessionId} path={file.path} t={t} />
+          : null}
+      </div>
+    )
+  }
+
+  return (
+    <div className="cv-changes">
+      <header className="cv-changes-head">
+        <button type="button" className={`cv-changes-toggle-all${allCollapsed ? '' : ' cv-changes-toggle-all-open'}`}
+          title={allCollapsed ? t('expandAll') : t('collapseAll')} aria-expanded={!allCollapsed} onClick={toggleAll}>
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="m6.5 4.5 3.5 3.5-3.5 3.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
+        <span className="cv-changes-scope-wrap">
+          <button type="button" className="cv-changes-scope" onClick={() => setScopeOpen(open => !open)}>
+            {t(scope === 'all' ? 'uncommitted' : scope)}
+            <span className="cv-changes-scope-count">{scoped.length}</span>
+            {added > 0 ? <span className="cv-changes-add">+{added}</span> : null}
+            {removed > 0 ? <span className="cv-changes-del">−{removed}</span> : null}
+            <svg width="10" height="10" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="m4.5 6.5 3.5 3.5 3.5-3.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
+          {scopeOpen
+            ? (
+              <>
+                <div className="cv-changes-backdrop" onClick={() => setScopeOpen(false)} />
+                <div className="cv-changes-menu cv-changes-scope-menu">
+                  {[['all', 'uncommitted'], ['staged', 'staged'], ['unstaged', 'unstaged'], ['untracked', 'untracked']].map(([value, key]) => {
+                    const files = filesFor(value)
+                    const plus = files.reduce((total, file) => total + (file.added ?? 0), 0)
+                    const minus = files.reduce((total, file) => total + (file.removed ?? 0), 0)
+                    return (
+                      <button key={value} type="button"
+                        className={`cv-changes-menu-item${scope === value ? ' cv-changes-menu-current' : ''}`}
+                        onClick={() => { setScope(value); setScopeOpen(false) }}>
+                        <span className="cv-changes-menu-label">{t(key)}</span>
+                        <span className="cv-changes-menu-count">{files.length}</span>
+                        {plus > 0 ? <span className="cv-changes-add">+{plus}</span> : null}
+                        {minus > 0 ? <span className="cv-changes-del">−{minus}</span> : null}
+                      </button>
+                    )
+                  })}
+                </div>
+              </>
+            )
+            : null}
+        </span>
+        {state.branch === null
+          ? null
+          : (
+            <span className="cv-changes-branch-wrap">
+              <button type="button" className="cv-changes-branch" onClick={() => setMenuOpen(open => !open)}>
+                {state.branch}
+                <svg width="10" height="10" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="m4.5 6.5 3.5 3.5 3.5-3.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </button>
+              {menuOpen
+                ? (
+                  <>
+                    <div className="cv-changes-backdrop" onClick={() => setMenuOpen(false)} />
+                    <div className="cv-changes-menu">
+                      {branches.list.map(branch => (
+                        <button key={branch} type="button"
+                          className={`cv-changes-menu-item${branch === branches.current ? ' cv-changes-menu-current' : ''}`}
+                          onClick={() => { void switchBranch(branch) }}>
+                          {branch}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )
+                : null}
+            </span>
+          )}
+        <div className="cv-changes-commit-actions">
+          <button type="button" className="cv-changes-commit-main"
+            disabled={commitBusy || selectedCount === 0}
+            title={selectedCount === 0 ? t('needSelection') : t('commitAndPush')}
+            onClick={() => { void runCommit({ push: true, mode: 'commit' }) }}>
+            {t('commitAndPush')}
+          </button>
+          <button type="button" className="cv-changes-commit-more" disabled={commitBusy || selectedCount === 0}
+            title={t('moreActions')} onClick={() => setCommitOpen(open => !open)}>
+            <svg width="10" height="10" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="m4.5 6.5 3.5 3.5 3.5-3.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
+          {commitOpen
+            ? (
+              <>
+                <div className="cv-changes-backdrop" onClick={() => setCommitOpen(false)} />
+                <div className="cv-changes-menu cv-changes-commit-menu">
+                  <button type="button" className="cv-changes-menu-item" onClick={() => { void runCommit({ push: true, mode: 'commit' }) }}>
+                    {t('commitAndPush')}
+                  </button>
+                  <button type="button" className="cv-changes-menu-item" onClick={() => { void runCommit({ push: false, mode: 'push' }) }}>
+                    {t('pushOnly')}
+                  </button>
+                  <button type="button" className="cv-changes-menu-item" onClick={() => { void runCommit({ push: false, mode: 'commit' }) }}>
+                    {t('commitOnly')}
+                  </button>
+                </div>
+              </>
+            )
+            : null}
+        </div>
+      </header>
+      {branchError !== null ? <div className="cv-files-note">{branchError}</div> : null}
+      {state.error !== null ? <div className="cv-files-note">{state.error}</div> : null}
+      {!state.managed && !state.loading
+        ? <div className="cv-files-note">{t('notGitWorkspace')}</div>
+        : null}
+      {state.files.length === 0 && state.managed && !state.loading
+        ? <div className="cv-files-note">{t('noChanges')}</div>
+        : null}
+      <div className="cv-changes-split">
+        <div className="cv-changes-list" ref={listRef}>
+          {ordered.map(file => renderFile(file))}
+        </div>
+        <aside className="cv-changes-tree">
+          <div className="cv-changes-tree-head">{scoped.length} {t('filesChanged')}</div>
+          <div className="cv-changes-tree-body">
+            {tree.map(node => renderTreeNode(node, 0))}
+          </div>
+        </aside>
+      </div>
+      {toast === null
+        ? null
+        : primitives?.Toast === undefined
+          ? <div className="cv-toast" role="status">{toast.message}</div>
+          : <HostToast
+            text={toast.message}
+            tone={toast.ok ? 'success' : undefined}
+            holdMs={3200}
+            onDone={() => setToast(null)}
+          />}
+    </div>
+  )
+}
