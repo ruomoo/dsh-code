@@ -558,6 +558,9 @@ async function commitOf(ctx, params, signal) {
           await gitIn(workspaceRoot, ['read-tree', 'HEAD'], signal, 60000, env)
           await gitIn(workspaceRoot, ['add', '-A', '--', ...files], signal, 60000, env)
           output = await gitIn(workspaceRoot, ['commit', '-m', message], signal, 60000, env)
+          // The private index committed the worktree state; bring the real index
+          // for those paths back in line so nothing shows as half-staged.
+          await gitIn(workspaceRoot, ['reset', '-q', 'HEAD', '--', ...files], signal).catch(() => {})
         } finally {
           rm(indexFile, { force: true }).catch(() => {})
         }
