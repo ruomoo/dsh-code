@@ -21,8 +21,8 @@
  */
 
 import { execFile } from 'node:child_process'
-import { userInfo } from 'node:os'
-import { readFile, stat, writeFile } from 'node:fs/promises'
+import { tmpdir, userInfo } from 'node:os'
+import { readFile, rm, stat } from 'node:fs/promises'
 import { promisify } from 'node:util'
 import { extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -431,7 +431,7 @@ async function semanticSubject(ctx, sessionId, files, fallbackTitle, signal) {
     for await (const chunk of llmService.stream({
       provider: model.provider,
       model: model.model,
-      system: '你是提交信息生成器。根据最近对话判断这次改动做了什么，只输出一句中文 commit subject，不超过 50 字，不要引号、不要句号、不要任何解释。描述具体的改动内容，不要泛泛谈项目主题。',
+      system: 'You write git commit subjects. Read the recent conversation to understand what this change does, then output exactly one English commit subject: imperative mood, at most 60 characters, no quotes, no trailing period, no explanation. Describe the concrete change, not the project theme.',
       messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
       temperature: 0,
       maxTokens: 512,
@@ -485,7 +485,7 @@ const GIT_ENV_BLOCKLIST = [
   'GIT_REPLACE_REF_BASE', 'GIT_ATTR_SOURCE',
 ]
 
-async function gitIn(workspaceRoot, args, signal, timeout = 60000) {
+async function gitIn(workspaceRoot, args, signal, timeout = 60000, extraEnv = {}) {
   // Mirror dsh-experimental-worktree: drop inherited git selectors (a broken
   // GIT_CONFIG_COUNT breaks every git call), and pin HOME to the real user's so
   // SSH keys, known_hosts, and gitconfig resolve the same way the shell sees them.
@@ -495,7 +495,7 @@ async function gitIn(workspaceRoot, args, signal, timeout = 60000) {
     signal,
     timeout,
     maxBuffer: 16 * 1024 * 1024,
-    env,
+    env: { ...env, ...extraEnv },
   })
   return result.stdout
 }
@@ -533,11 +533,6 @@ async function commitOf(ctx, params, signal) {
   }
   const { workspaceRoot } = await workspaceOf(ctx, sessionId, signal)
   const steps = []
-  const debugFile = join(fileURLToPath(new URL('.', import.meta.url)), '.push-debug.json')
-  writeFile(debugFile, `${JSON.stringify({
-    at: new Date().toISOString(), phase: 'start', mode, push, files: files.length, workspaceRoot,
-    client: params.get('client') ?? null,
-  }, null, 2)}\n`).catch(() => {})
   try {
     if (branch.length > 0) {
       await gitIn(workspaceRoot, ['checkout', '-b', branch], signal)
@@ -552,22 +547,24 @@ async function commitOf(ctx, params, signal) {
         if (outcome.subject === null) return { ok: false, steps, message: outcome.reason }
         message = outcome.subject
       }
+      let output
       if (files.length > 0) {
-        // Only the selected paths: intent-to-add makes new files path-committable,
-        // and the pathspec on commit keeps anything else already staged out of it.
+        // Commit the selection through a private index seeded from HEAD: the
+        // user's staged entries stay untouched, deletions that are already staged
+        // still resolve, and nothing outside the selection slips in.
+        const indexFile = join(tmpdir(), `cv-commit-${process.pid}-${Date.now()}.index`)
+        const env = { GIT_INDEX_FILE: indexFile }
         try {
-          await gitIn(workspaceRoot, ['add', '-N', '--', ...files], signal)
-        } catch {
-          // Deletions and already-tracked paths do not need intent-to-add.
+          await gitIn(workspaceRoot, ['read-tree', 'HEAD'], signal, 60000, env)
+          await gitIn(workspaceRoot, ['add', '-A', '--', ...files], signal, 60000, env)
+          output = await gitIn(workspaceRoot, ['commit', '-m', message], signal, 60000, env)
+        } finally {
+          rm(indexFile, { force: true }).catch(() => {})
         }
-        await gitIn(workspaceRoot, ['add', '-A', '--', ...files], signal)
       } else {
         await gitIn(workspaceRoot, ['add', '-A'], signal)
+        output = await gitIn(workspaceRoot, ['commit', '-m', message], signal)
       }
-      const commitArgs = files.length > 0
-        ? ['commit', '-m', message, '--', ...files]
-        : ['commit', '-m', message]
-      const output = await gitIn(workspaceRoot, commitArgs, signal)
       steps.push(output.trim().split('\n')[0])
     }
     let warning = null
@@ -576,8 +573,6 @@ async function commitOf(ctx, params, signal) {
       try {
         await gitIn(workspaceRoot, ['push'], signal, 120000)
         steps.push('pushed')
-        writeFile(join(fileURLToPath(new URL('.', import.meta.url)), '.push-debug.json'),
-          `${JSON.stringify({ at: new Date().toISOString(), ok: true }, null, 2)}\n`).catch(() => {})
       } catch (error) {
         const first = error?.stderr?.trim?.() || error?.message || String(error)
         try {
@@ -598,20 +593,6 @@ async function commitOf(ctx, params, signal) {
           })
           warning = `推送失败：${second.split('\n').slice(-1)[0] ?? second}`
           pushError = { first, second }
-          writeFile(join(fileURLToPath(new URL('.', import.meta.url)), '.push-debug.json'),
-            `${JSON.stringify({
-              at: new Date().toISOString(),
-              ok: false,
-              workspaceRoot,
-              first,
-              second,
-              env: {
-                home: process.env.HOME ?? null,
-                realHome: userInfo().homedir,
-                sshAuthSock: process.env.SSH_AUTH_SOCK ?? null,
-                path: process.env.PATH ?? null,
-              },
-            }, null, 2)}\n`).catch(() => {})
         }
       }
     }
@@ -850,20 +831,11 @@ export function apply(ctx) {
     })
   }
 
-  // Persist the boot-graph row for @local/dsh-code-viewer so we can diagnose
-  // desktop loads without scraping the authenticated index HTML.
-  try {
-    const graph = ctx.clientModules.graph()
-    const row = graph.entries.find(entry => entry.id === '@local/dsh-code-viewer')
-    const dump = {
-      at: new Date().toISOString(),
-      graphRev: graph.rev,
-      row: row ?? null,
-      entryCount: graph.entries.length,
-    }
-    writeFile(join(fileURLToPath(new URL('.', import.meta.url)), '.client-graph-dump.json'), `${JSON.stringify(dump, null, 2)}\n`).catch(() => {})
-  } catch (error) {
-    console.warn('[dsh-code-viewer] client graph dump failed', error)
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['llm'], (scoped) => {
+      llmService = scoped.llm
+      scoped.effect(() => () => { llmService = null }, 'code-viewer: llm')
+    })
   }
 
   /** Answer an untrusted/unauthenticated request; true when it was rejected. */
