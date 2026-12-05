@@ -1,10 +1,10 @@
 {
-  "at": "2026-12-05T13:42:10.508Z",
-  "graphRev": "918f2feacbbb",
+  "at": "2026-12-05T13:45:22.974Z",
+  "graphRev": "ea4a90b8f576",
   "row": {
     "id": "@local/dsh-code-viewer",
-    "url": "plugins/??@local/dsh-code-viewer/client.js&rev=4d70b20bfc56",
-    "rev": "4d70b20bfc56",
+    "url": "plugins/??@local/dsh-code-viewer/client.js&rev=0fe0c29238d1",
+    "rev": "0fe0c29238d1",
     "inject": [
       "@deepseek-ai/dsh-client-ui-sidebar-documentpreview",
       "@deepseek-ai/dsh-client-ui-sidebar-right",

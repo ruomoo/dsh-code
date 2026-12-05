@@ -263,11 +263,16 @@ export function ChangesPanel(props) {
       // No message: the host summarises the staged diff itself.
       const result = await commitChanges(sessionId, { mode, push, files })
       if (result.ok === true) {
+        if (result.warning !== null && result.warning !== undefined) {
+          console.warn('[code-viewer] push failed', result.warning, result.pushError ?? null)
+          console.warn('[code-viewer] commit steps', result.steps ?? [])
+        }
         showToast(result.warning ?? t('commitDone'), result.warning === null || result.warning === undefined)
         const next = await branchesOf(sessionId)
         setBranches({ current: next.current, list: next.branches })
         await load()
       } else {
+        console.warn('[code-viewer] commit failed', result)
         showToast(result.message ?? t('commitFailed'), false)
       }
     } catch (error) {

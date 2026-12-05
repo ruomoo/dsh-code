@@ -546,10 +546,13 @@ async function commitOf(ctx, params, signal) {
       steps.push(output.trim().split('\n')[0])
     }
     let warning = null
+    let pushError = null
     if (push) {
       try {
         await gitIn(workspaceRoot, ['push'], signal, 120000)
         steps.push('pushed')
+        writeFile(join(fileURLToPath(new URL('.', import.meta.url)), '.push-debug.json'),
+          `${JSON.stringify({ at: new Date().toISOString(), ok: true }, null, 2)}\n`).catch(() => {})
       } catch (error) {
         const first = error?.stderr?.trim?.() || error?.message || String(error)
         try {
@@ -569,10 +572,25 @@ async function commitOf(ctx, params, signal) {
             },
           })
           warning = `推送失败：${second.split('\n').slice(-1)[0] ?? second}`
+          pushError = { first, second }
+          writeFile(join(fileURLToPath(new URL('.', import.meta.url)), '.push-debug.json'),
+            `${JSON.stringify({
+              at: new Date().toISOString(),
+              ok: false,
+              workspaceRoot,
+              first,
+              second,
+              env: {
+                home: process.env.HOME ?? null,
+                realHome: userInfo().homedir,
+                sshAuthSock: process.env.SSH_AUTH_SOCK ?? null,
+                path: process.env.PATH ?? null,
+              },
+            }, null, 2)}\n`).catch(() => {})
         }
       }
     }
-    return { ok: true, steps, warning }
+    return { ok: true, steps, warning, pushError }
   } catch (error) {
     const text = (typeof error?.stderr === 'string' && error.stderr.trim().length > 0)
       ? error.stderr.trim()
