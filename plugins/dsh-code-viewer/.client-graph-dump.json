@@ -1,0 +1,16 @@
+{
+  "at": "2026-12-05T10:09:49.964Z",
+  "graphRev": "52ef140e32c1",
+  "row": {
+    "id": "@local/dsh-code-viewer",
+    "url": "plugins/??@local/dsh-code-viewer/client.js&rev=be9cb10c93a9",
+    "rev": "be9cb10c93a9",
+    "inject": [
+      "@deepseek-ai/dsh-client-ui-sidebar-documentpreview",
+      "@deepseek-ai/dsh-client-ui-sidebar-right",
+      "@deepseek-ai/dsh-client-locale"
+    ],
+    "immediately": true
+  },
+  "entryCount": 75
+}
