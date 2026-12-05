@@ -140,6 +140,29 @@ body[data-ds-dark-theme] .dsh-code-viewer .cm-editor.cm-focused .cm-selectionBac
   color: var(--dsw-alias-label-secondary); }
 .cv-term:hover { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }
 .cv-term svg { display: block; width: 16px; height: 16px; }
+/* Changed lines (host diff): added, modified, and a marker where lines were deleted. */
+.dsh-code-viewer .cm-chg-added,
+.dsh-code-viewer .chg-added {
+  background: color-mix(in srgb, var(--dsw-alias-state-success-primary, #3fb950) 14%, transparent); }
+.dsh-code-viewer .cm-chg-modified,
+.dsh-code-viewer .chg-modified {
+  background: color-mix(in srgb, var(--dsw-alias-label-dimmed, #8a8f98) 16%, transparent); }
+/* Changed lines tint their own line number and carry a bar on its left edge. */
+.dsh-code-viewer .cm-lineNumbers .cm-gutterElement.cm-chg-added-line {
+  color: var(--dsw-alias-state-success-primary, #3fb950);
+  box-shadow: inset 3px 0 0 var(--dsw-alias-state-success-primary, #3fb950); }
+.dsh-code-viewer .cm-lineNumbers .cm-gutterElement.cm-chg-modified-line {
+  color: var(--dsw-alias-label-dimmed, #8a8f98);
+  box-shadow: inset 3px 0 0 var(--dsw-alias-label-dimmed, #8a8f98); }
+.dsh-code-viewer .cm-lineNumbers .cm-gutterElement.cm-chg-deleted-line {
+  color: var(--dsw-alias-state-error-primary, #f85149);
+  box-shadow: inset 0 -2px 0 var(--dsw-alias-state-error-primary, #f85149); }
+.dsh-code-viewer .cm-chg-deleted {
+  display: inline-block; width: 3px; height: 1.1em; margin-right: 4px; vertical-align: text-bottom;
+  background: var(--dsw-alias-state-error-primary, #f85149); border-radius: 1px; }
+.dsh-code-viewer .chg-added-bar { border-left: 3px solid var(--dsw-alias-state-success-primary, #3fb950); }
+.dsh-code-viewer .chg-modified-bar { border-left: 3px solid var(--dsw-alias-label-dimmed, #8a8f98); }
+.dsh-code-viewer .chg-deleted-bar { border-left: 3px solid var(--dsw-alias-state-error-primary, #f85149); }
 .dsh-code-viewer .cv-empty { padding: 16px; color: var(--dsw-alias-label-tertiary); font-size: 12px; }
 `
 
@@ -215,6 +238,7 @@ function cmEngine(options) {
     scrollElement: handle.view.scrollDOM,
     lineCount: () => handle.view.state.doc.lines,
     appendText: handle.appendText,
+    setChanges: handle.setChanges,
     setWrap: handle.setWrap,
     placeCaret: handle.placeCaret,
     scrollToLine: handle.scrollToLine,

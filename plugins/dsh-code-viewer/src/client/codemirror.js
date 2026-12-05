@@ -6,9 +6,9 @@
  * independent of DSH services. Language support is chosen by file suffix; a
  * suffix without a language package still renders and folds by indentation.
  */
-import { Compartment, EditorState, Prec, StateEffect, StateField } from '@codemirror/state'
+import { Compartment, EditorState, Prec, RangeSet, StateEffect, StateField } from '@codemirror/state'
 import {
-  Decoration, EditorView, drawSelection, highlightActiveLine, keymap, lineNumbers,
+  Decoration, EditorView, GutterMarker, WidgetType, drawSelection, highlightActiveLine, keymap, lineNumberMarkers, lineNumbers,
 } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import {
@@ -115,6 +115,119 @@ export function languageFor(suffix) {
  * @param {object} options - initial text, wrap preference, language support, and gesture callbacks.
  * @returns {{ view: EditorView, appendText: Function, setWrap: Function, scrollToLine: Function, destroy: Function }}
  */
+/** Marks the host reports: added, modified, and deleted line ranges. */
+const setChanges = StateEffect.define()
+
+/** Build line decorations from the change marks against the current document. */
+function changeDecorations(state, marks) {
+  const ranges = []
+  const doc = state.doc
+  for (const mark of marks ?? []) {
+    if (mark.kind === 'deleted') {
+      const line = doc.line(Math.min(Math.max(mark.line, 1), doc.lines))
+      ranges.push(Decoration.widget({ widget: new DeletedWidget(mark.count), side: -1 }).range(line.from))
+      continue
+    }
+    const first = Math.max(1, mark.line)
+    const last = Math.min(doc.lines, mark.line + mark.count - 1)
+    for (let number = first; number <= last; number += 1) {
+      ranges.push(Decoration.line({ class: mark.kind === 'added' ? 'cm-chg-added' : 'cm-chg-modified' })
+        .range(doc.line(number).from))
+    }
+  }
+  return Decoration.set(ranges, true)
+}
+
+/** Inline marker for a run of deleted lines. */
+class DeletedWidget extends WidgetType {
+  constructor(count) {
+    super()
+    this.count = count
+  }
+
+  eq(other) {
+    return other.count === this.count
+  }
+
+  toDOM() {
+    const node = document.createElement('span')
+    node.className = 'cm-chg-deleted'
+    node.title = `${this.count} line${this.count === 1 ? '' : 's'} deleted`
+    return node
+  }
+}
+
+/** A marker class on the line-number gutter element for one changed line. */
+class ChangeMarker extends GutterMarker {
+  constructor(kind, count) {
+    super()
+    this.kind = kind
+    this.count = count
+    this.elementClass = `cm-chg-${kind}-line`
+  }
+
+  eq(other) {
+    return other.kind === this.kind && other.count === this.count
+  }
+}
+
+/** The marks the host reported, kept so gutter markers can be rebuilt. */
+const marksField = StateField.define({
+  create: () => [],
+  update(value, transaction) {
+    for (const effect of transaction.effects) {
+      if (effect.is(setChanges)) return effect.value ?? []
+    }
+    return value
+  },
+})
+
+/** Gutter markers for the marks: one per changed line, inside the line-number gutter. */
+function gutterMarkerSet(doc, marks) {
+  const found = []
+  for (const mark of marks) {
+    if (mark.kind === 'deleted') {
+      const line = doc.line(Math.min(Math.max(mark.line, 1), doc.lines))
+      found.push(new ChangeMarker('deleted', mark.count).range(line.from))
+      continue
+    }
+    const first = Math.max(1, mark.line)
+    const last = Math.min(doc.lines, mark.line + mark.count - 1)
+    for (let number = first; number <= last; number += 1) {
+      found.push(new ChangeMarker(mark.kind === 'added' ? 'added' : 'modified', mark.count).range(doc.line(number).from))
+    }
+  }
+  found.sort((left, right) => left.from - right.from)
+  return RangeSet.of(found, true)
+}
+
+/** Feeds those markers into the gutter the line numbers already own. */
+const gutterField = StateField.define({
+  create: () => RangeSet.empty,
+  update(value, transaction) {
+    for (const effect of transaction.effects) {
+      if (effect.is(setChanges)) return gutterMarkerSet(transaction.newDoc, effect.value ?? [])
+    }
+    return transaction.docChanged ? value.map(transaction.changes) : value
+  },
+  provide: field => lineNumberMarkers.from(field),
+})
+
+/** Holds the current change decorations; rebuilt whenever marks or the doc change. */
+const changeField = StateField.define({
+  create: () => Decoration.none,
+  update(value, transaction) {
+    let marks = null
+    for (const effect of transaction.effects) {
+      if (effect.is(setChanges)) marks = effect.value
+    }
+    if (marks !== null) return changeDecorations(transaction.state, marks)
+    if (transaction.docChanged) return value.map(transaction.changes)
+    return value
+  },
+  provide: field => EditorView.decorations.from(field),
+})
+
 /** Replace the underline target around the pointer. */
 const setHoverLink = StateEffect.define()
 
@@ -161,6 +274,9 @@ export function createEditor({ text, wrap, language, onClick, onHover, onSelecti
       onSelection?.(update.state.selection.main.head)
     }),
     hoverLinkField,
+    changeField,
+    marksField,
+    gutterField,
     EditorView.domEventHandlers({
       mousedown() {
         pointerDown = true
@@ -277,6 +393,10 @@ export function createEditor({ text, wrap, language, onClick, onHover, onSelecti
       const added = accumulated.slice(rendered)
       rendered = accumulated.length
       view.dispatch({ changes: { from: view.state.doc.length, insert: added } })
+    },
+    /** Show the host's changed line ranges. @param {object[]} marks - added/modified/deleted ranges. */
+    setChanges(marks) {
+      view.dispatch({ effects: setChanges.of(marks ?? []) })
     },
     /** Apply the wrap preference without rebuilding the view. */
     setWrap(next) {

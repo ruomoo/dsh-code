@@ -211,6 +211,38 @@ export async function createMonacoEngine({ text, suffix, wrap, onClick, onHover,
   window.addEventListener('keydown', onModifier)
   window.addEventListener('keyup', onModifier)
 
+  // Changed-line decorations reported by the host (added / modified / deleted).
+  let changeIds = []
+  const setChanges = (marks) => {
+    const lines = model?.getLineCount?.() ?? 0
+    if (lines === 0) return
+    const decorations = []
+    for (const mark of marks ?? []) {
+      if (mark.kind === 'deleted') {
+        const line = Math.min(Math.max(mark.line, 1), lines)
+        decorations.push({
+          range: new monaco.Range(line, 1, line, 1),
+          options: {
+            linesDecorationsClassName: 'chg-deleted-bar',
+            hoverMessage: { value: `${mark.count} line${mark.count === 1 ? '' : 's'} deleted` },
+          },
+        })
+        continue
+      }
+      const first = Math.max(1, mark.line)
+      const last = Math.min(lines, mark.line + mark.count - 1)
+      decorations.push({
+        range: new monaco.Range(first, 1, last, 1),
+        options: {
+          isWholeLine: true,
+          className: mark.kind === 'added' ? 'chg-added' : 'chg-modified',
+          linesDecorationsClassName: mark.kind === 'added' ? 'chg-added-bar' : 'chg-modified-bar',
+        },
+      })
+    }
+    changeIds = editor.deltaDecorations(changeIds, decorations)
+  }
+
   let hoverTimer = 0
   editor.onMouseMove((event) => {
     const position = event.target.position
@@ -245,6 +277,7 @@ export async function createMonacoEngine({ text, suffix, wrap, onClick, onHover,
       const column = model.getLineMaxColumn(line)
       model.applyEdits([{ range: new monaco.Range(line, column, line, column), text: added }])
     },
+    setChanges,
     setWrap(next) {
       editor.updateOptions({ wordWrap: next ? 'on' : 'off' })
     },

@@ -63,10 +63,17 @@ const FILES_CSS = `
 .cv-files-accessory { display: flex; flex: 0 0 auto; align-items: center; padding-right: 10px; }
 .cv-files-git { font-size: 11px; font-weight: 600; min-width: 12px; text-align: center;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-.cv-files-git-M, .cv-files-git-A { color: var(--dsw-alias-state-success-primary, #3fb950); }
-.cv-files-git-D { color: var(--dsw-alias-state-error-primary, #f85149); }
-.cv-files-git-U { color: var(--dsw-alias-state-warning-primary, #d29922); }
-.cv-files-git-dir { color: var(--dsw-alias-state-success-primary, #3fb950); }
+/* VS Code git decoration colours (dark default; light overridden below). */
+.cv-files { --cv-git-modified: #e2c08d; --cv-git-added: #81b88b; --cv-git-untracked: #73c991;
+  --cv-git-deleted: #c74e39; --cv-git-renamed: #73c991; --cv-git-conflict: #e4676b; }
+body:not([data-ds-dark-theme]) .cv-files { --cv-git-modified: #895503; --cv-git-added: #587c0c;
+  --cv-git-untracked: #007100; --cv-git-deleted: #ad0707; --cv-git-renamed: #007100; --cv-git-conflict: #ad0707; }
+.cv-files-git-M { color: var(--cv-git-modified); }
+.cv-files-git-A { color: var(--cv-git-added); }
+.cv-files-git-U { color: var(--cv-git-untracked); }
+.cv-files-git-D { color: var(--cv-git-deleted); }
+.cv-files-git-R, .cv-files-git-C { color: var(--cv-git-renamed); }
+.cv-files-git-dir { color: var(--cv-git-modified); }
 .cv-files-note { margin: 0; padding: 3px 10px; color: var(--dsw-alias-label-tertiary); font-size: 12px; }
 
 /* Host navigator is a single-seat factory — hide it next to our in-body tree.

@@ -13,6 +13,7 @@ export const ROUTES = {
   definition: '/plugin/code-viewer/definition',
   hover: '/plugin/code-viewer/hover',
   gitStatus: '/plugin/code-viewer/git-status',
+  diff: '/plugin/code-viewer/diff',
 }
 
 /**
@@ -134,5 +135,17 @@ export function hoverAt(target, cursor) {
     filePath: target.path,
     line: cursor.line,
     character: cursor.character,
+  })
+}
+
+/**
+ * Read the changed line ranges of one file against HEAD.
+ * @param {object} target - parsed session/file address.
+ * @returns {Promise<{ managed: boolean, untracked: boolean, hunks: object[] }>} the host answer.
+ */
+export function diffOf(target) {
+  return queryHost(ROUTES.diff, {
+    sessionId: target.sessionId,
+    filePath: target.path,
   })
 }

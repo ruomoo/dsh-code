@@ -9,7 +9,7 @@ import { React, ReactDOM } from './context.js'
 import { languageFor } from './codemirror.js'
 import { createMonacoEngine } from './monaco.js'
 import { createFilesPanel } from './files/panel.jsx'
-import { fileAddress, hoverAt, listDirectory, navigate, parseAddress } from './requests.js'
+import { diffOf, fileAddress, hoverAt, listDirectory, navigate, parseAddress } from './requests.js'
 import { Crumbs, DirectoryMenu, HoverTip, MenuShell, ReferencesPanel, SymbolMenu, TerminalButton } from './chrome.jsx'
 
 /**
@@ -25,6 +25,24 @@ function asPositiveInt(value) {
     return parsed >= 1 ? parsed : undefined
   }
   return undefined
+}
+
+/**
+ * Turn the host's diff hunks into editor marks.
+ * @param {{ managed: boolean, untracked: boolean, hunks: object[] }} diff - host answer.
+ * @param {number} lineCount - lines currently loaded.
+ * @returns {object[]} added / modified / deleted ranges.
+ */
+function marksOf(diff, lineCount) {
+  if (diff?.managed !== true) return []
+  if (diff.untracked === true) return [{ kind: 'added', line: 1, count: Math.max(lineCount, 1) }]
+  const marks = []
+  for (const hunk of diff.hunks ?? []) {
+    if (hunk.oldCount === 0 && hunk.newCount > 0) marks.push({ kind: 'added', line: hunk.newStart, count: hunk.newCount })
+    else if (hunk.newCount === 0 && hunk.oldCount > 0) marks.push({ kind: 'deleted', line: Math.max(hunk.newStart, 1), count: hunk.oldCount })
+    else if (hunk.newCount > 0) marks.push({ kind: 'modified', line: hunk.newStart, count: hunk.newCount })
+  }
+  return marks
 }
 
 /**
@@ -63,6 +81,7 @@ export function createCodeView(createEngine, ctx, rendererLabels = []) {
     const [outline, setOutline] = useState([])
     const [menu, setMenu] = useState(null)
     const [engineError, setEngineError] = useState(null)
+    const [engineReady, setEngineReady] = useState(false)
     /** Bumps when the renderer finishes mounting so pending line jumps can retry. */
     const [engineGen, setEngineGen] = useState(0)
 
@@ -335,6 +354,7 @@ export function createCodeView(createEngine, ctx, rendererLabels = []) {
         scrollportRef(next.scrollElement)
         setOutline(next.outline())
         next.appendText(latest.current)
+        setEngineReady(true)
         // Cmd+Click opens the tab with params.line before the engine exists;
         // bump so the navigation effect retries against a live handle.
         setEngineGen(value => value + 1)
@@ -348,6 +368,7 @@ export function createCodeView(createEngine, ctx, rendererLabels = []) {
         window.clearTimeout(timer.current)
         handle?.destroy?.()
         engine.current = null
+        setEngineReady(false)
       }
     }, [])
 
@@ -360,6 +381,17 @@ export function createCodeView(createEngine, ctx, rendererLabels = []) {
     }, [content.kind === 'text' ? content.text : ''])
 
     useEffect(() => { engine.current?.setWrap(wrap) }, [wrap])
+
+    // Changed lines against HEAD, refreshed whenever the file (re)loads.
+    useEffect(() => {
+      const handle = engine.current
+      if (!engineReady || handle === null || target === null) return undefined
+      let cancelled = false
+      diffOf(target).then((diff) => {
+        if (!cancelled) handle.setChanges?.(marksOf(diff, handle.lineCount()))
+      }).catch(() => {})
+      return () => { cancelled = true }
+    }, [engineReady, resourceAddress, loadedText])
 
     // A virtualized body cannot expose source-line anchors, so it scrolls itself.
     // A target beyond the loaded pages asks the owner for the next page first.

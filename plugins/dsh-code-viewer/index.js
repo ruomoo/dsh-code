@@ -103,6 +103,59 @@ async function gitStatusOf(ctx, params, signal) {
   return { managed: true, entries }
 }
 
+/**
+ * Changed line ranges between the working tree and HEAD for one file.
+ *
+ * `--unified=0` keeps only the hunk headers, which is all the editor needs:
+ * added and modified ranges come from the new side, a pure deletion from the
+ * old side pinned to the line it sits after.
+ * @param {object} ctx - host context.
+ * @param {Map<string, string>} params - sessionId and filePath.
+ * @param {AbortSignal} signal - request lifetime.
+ */
+async function diffOf(ctx, params, signal) {
+  const sessionId = params.get('sessionId')
+  const filePath = params.get('filePath')
+  if (sessionId === undefined) throw new BadRequest('parameter "sessionId" is required')
+  if (filePath === undefined) throw new BadRequest('parameter "filePath" is required')
+  const { workspaceRoot } = await workspaceOf(ctx, sessionId, signal)
+  try {
+    await execFileAsync('git', ['-C', workspaceRoot, 'rev-parse', '--is-inside-work-tree'], { signal, timeout: 5000 })
+  } catch {
+    return { managed: false, untracked: false, hunks: [] }
+  }
+  let untracked = false
+  try {
+    await execFileAsync('git', ['-C', workspaceRoot, 'ls-files', '--error-unmatch', '--', filePath], { signal, timeout: 5000 })
+  } catch {
+    untracked = true
+  }
+  if (untracked) return { managed: true, untracked: true, hunks: [] }
+  let stdout = ''
+  try {
+    const result = await execFileAsync(
+      'git',
+      ['-C', workspaceRoot, 'diff', '--no-color', '--unified=0', 'HEAD', '--', filePath],
+      { signal, timeout: 15000, maxBuffer: 8 * 1024 * 1024 },
+    )
+    stdout = result.stdout
+  } catch {
+    return { managed: true, untracked: false, hunks: [] }
+  }
+  const hunks = []
+  for (const line of stdout.split('\n')) {
+    const match = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line)
+    if (match === null) continue
+    hunks.push({
+      oldStart: Number(match[1]),
+      oldCount: match[2] === undefined ? 1 : Number(match[2]),
+      newStart: Number(match[3]),
+      newCount: match[4] === undefined ? 1 : Number(match[4]),
+    })
+  }
+  return { managed: true, untracked: false, hunks }
+}
+
 /** Static root of the optional Monaco renderer (its AMD build). */
 const MONACO_ROUTE = `${PREFIX}/monaco/vs`
 const MONACO_PREFIX = `${MONACO_ROUTE}/`
@@ -393,6 +446,7 @@ export function apply(ctx) {
   queryRoute('definition', (params, signal) => navigate(ctx, params, signal))
   queryRoute('hover', (params, signal) => hover(ctx, params, signal))
   queryRoute('git-status', (params, signal) => gitStatusOf(ctx, params, signal))
+  queryRoute('diff', (params, signal) => diffOf(ctx, params, signal))
 
   // Optional Monaco renderer: serve its AMD build from the plugin's own install.
   // The client loads it lazily, so the main bundle stays small and pages that

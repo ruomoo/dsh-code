@@ -163,6 +163,19 @@ const report = await page.evaluate(async (text) => {
   window.fetch = async (url) => {
     const text = String(url)
     requests.push(text)
+    if (text.includes('/diff')) {
+      return {
+        ok: true,
+        json: async () => ({
+          managed: true,
+          untracked: false,
+          hunks: [
+            { oldStart: 3, oldCount: 1, newStart: 3, newCount: 2 },
+            { oldStart: 9, oldCount: 2, newStart: 9, newCount: 0 },
+          ],
+        }),
+      }
+    }
     if (text.includes('/hover')) {
       return { ok: true, json: async () => ({ contents: '```typescript\nfunction foo(): number\n```\n\nThe entry point.' }) }
     }
@@ -204,6 +217,12 @@ const report = await page.evaluate(async (text) => {
   const editor = container.querySelector('.cm-editor')
   check('editor mounted', editor !== null)
   check('in-body files tree mounted', container.querySelector('.cv-files') !== null)
+  check('line numbers gutter present', container.querySelector('.cm-lineNumbers') !== null, JSON.stringify({
+    gutters: container.querySelector('.cm-gutters')?.innerHTML.slice(0, 160) ?? null,
+    classes: [...container.querySelectorAll('.cm-gutter')].map(n => n.className),
+  }))
+  check('change bars rendered', container.querySelectorAll('.cm-chg-added-line, .cm-chg-modified-line, .cm-chg-deleted-line').length > 0,
+    String([...container.querySelectorAll('.cm-lineNumbers .cm-gutterElement')].map(n => n.className).slice(0, 12).join(' | ')))
   check('files tree lists workspace roots', (container.querySelector('.cv-files-tree')?.textContent ?? '').includes('plugins'))
   check('editor keeps native selection enabled', container.querySelector('.cm-content')?.getAttribute('contenteditable') === 'true', container.querySelector('.cm-content')?.getAttribute('contenteditable') ?? 'none')
   check('line numbers rendered', container.querySelectorAll('.cm-lineNumbers .cm-gutterElement').length > 1)
@@ -250,6 +269,19 @@ const report = await page.evaluate(async (text) => {
   window.fetch = async (url) => {
     const text = String(url)
     requests.push(text)
+    if (text.includes('/diff')) {
+      return {
+        ok: true,
+        json: async () => ({
+          managed: true,
+          untracked: false,
+          hunks: [
+            { oldStart: 3, oldCount: 1, newStart: 3, newCount: 2 },
+            { oldStart: 9, oldCount: 2, newStart: 9, newCount: 0 },
+          ],
+        }),
+      }
+    }
     if (text.includes('/hover')) {
       return { ok: true, json: async () => ({ contents: '```typescript\nfunction foo(): number\n```\n\nThe entry point.' }) }
     }
@@ -276,6 +308,19 @@ const report = await page.evaluate(async (text) => {
   window.fetch = async (url) => {
     const text = String(url)
     requests.push(text)
+    if (text.includes('/diff')) {
+      return {
+        ok: true,
+        json: async () => ({
+          managed: true,
+          untracked: false,
+          hunks: [
+            { oldStart: 3, oldCount: 1, newStart: 3, newCount: 2 },
+            { oldStart: 9, oldCount: 2, newStart: 9, newCount: 0 },
+          ],
+        }),
+      }
+    }
     if (text.includes('/hover')) {
       return { ok: true, json: async () => ({ contents: '```typescript\nfunction foo(): number\n```\n\nThe entry point.' }) }
     }
