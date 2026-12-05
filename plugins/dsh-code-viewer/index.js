@@ -370,6 +370,19 @@ async function sessionModelOf(ctx, sessionId, signal) {
   return null
 }
 
+/** Keep the newest messages that fit the prompt budget, in chronological order. */
+function recentTranscript(transcript, maxMessages, maxChars) {
+  const kept = []
+  let budget = maxChars
+  for (let index = transcript.length - 1; index >= 0 && kept.length < maxMessages; index -= 1) {
+    const line = transcript[index]
+    if (line.length > budget) break
+    budget -= line.length
+    kept.push(line)
+  }
+  return kept.reverse()
+}
+
 /**
  * Ask the session's model for a one-line commit subject describing this change.
  * The input is the session's own title plus the changed paths, not the patch.
@@ -386,8 +399,23 @@ async function semanticSubject(ctx, sessionId, files, fallbackTitle, signal) {
   } catch {
     // The title is optional context.
   }
+  // The conversation says what the change was for; the files alone cannot.
+  let transcript = []
+  try {
+    const documents = await ctx.sessionQuery.filterEvents(sessionId, [])
+    for (const document of documents) {
+      if (document.type !== 'user/message' && document.type !== 'assistant/message') continue
+      const text = String(document.text ?? '').replace(/\s+/g, ' ').trim()
+      if (text.length === 0) continue
+      transcript.push(`${document.type === 'user/message' ? '用户' : '助手'}：${text.slice(0, 600)}`)
+    }
+  } catch {
+    transcript = []
+  }
   const prompt = [
     title.length > 0 ? `会话主题：${title}` : '',
+    transcript.length > 0 ? '最近的对话（越靠后越新，长对话已截断）：' : '',
+    ...recentTranscript(transcript, 30, 12000),
     `本次改动文件（${files.length} 个）：`,
     ...files.slice(0, 20).map(file => `- ${file}`),
   ].filter(line => line !== '').join('\n')
@@ -398,7 +426,7 @@ async function semanticSubject(ctx, sessionId, files, fallbackTitle, signal) {
     for await (const chunk of llmService.stream({
       provider: model.provider,
       model: model.model,
-      system: '你是提交信息生成器。只输出一句中文 commit subject，不超过 50 字，不要引号、不要句号、不要任何解释。',
+      system: '你是提交信息生成器。根据最近对话判断这次改动做了什么，只输出一句中文 commit subject，不超过 50 字，不要引号、不要句号、不要任何解释。描述具体的改动内容，不要泛泛谈项目主题。',
       messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
       temperature: 0,
       maxTokens: 512,
@@ -490,20 +518,52 @@ async function commitOf(ctx, params, signal) {
         if (outcome.subject === null) return { ok: false, steps, message: outcome.reason }
         message = outcome.subject
       }
-      if (files.length > 0) await gitIn(workspaceRoot, ['add', '-A', '--', ...files], signal)
-      else await gitIn(workspaceRoot, ['add', '-A'], signal)
-      const output = await gitIn(workspaceRoot, ['commit', '-m', message], signal)
+      if (files.length > 0) {
+        // Only the selected paths: intent-to-add makes new files path-committable,
+        // and the pathspec on commit keeps anything else already staged out of it.
+        try {
+          await gitIn(workspaceRoot, ['add', '-N', '--', ...files], signal)
+        } catch {
+          // Deletions and already-tracked paths do not need intent-to-add.
+        }
+        await gitIn(workspaceRoot, ['add', '-A', '--', ...files], signal)
+      } else {
+        await gitIn(workspaceRoot, ['add', '-A'], signal)
+      }
+      const commitArgs = files.length > 0
+        ? ['commit', '-m', message, '--', ...files]
+        : ['commit', '-m', message]
+      const output = await gitIn(workspaceRoot, commitArgs, signal)
       steps.push(output.trim().split('\n')[0])
     }
+    let warning = null
     if (push) {
       try {
         await gitIn(workspaceRoot, ['push'], signal, 120000)
-      } catch {
-        await gitIn(workspaceRoot, ['push', '-u', 'origin', 'HEAD'], signal, 120000)
+        steps.push('pushed')
+      } catch (error) {
+        const first = error?.stderr?.trim?.() || error?.message || String(error)
+        try {
+          await gitIn(workspaceRoot, ['push', '-u', 'origin', 'HEAD'], signal, 120000)
+          steps.push('pushed')
+        } catch (retry) {
+          const second = retry?.stderr?.trim?.() || retry?.message || String(retry)
+          console.warn('[code-viewer] push failed', {
+            first,
+            second,
+            // A GUI-launched app often lacks the shell's SSH agent and known hosts.
+            env: {
+              home: process.env.HOME ?? null,
+              sshAuthSock: process.env.SSH_AUTH_SOCK ?? null,
+              gitSshCommand: process.env.GIT_SSH_COMMAND ?? null,
+              path: process.env.PATH ?? null,
+            },
+          })
+          warning = `推送失败：${second.split('\n').slice(-1)[0] ?? second}`
+        }
       }
-      steps.push('pushed')
     }
-    return { ok: true, steps }
+    return { ok: true, steps, warning }
   } catch (error) {
     const text = (typeof error?.stderr === 'string' && error.stderr.trim().length > 0)
       ? error.stderr.trim()

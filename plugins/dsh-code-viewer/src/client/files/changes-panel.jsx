@@ -263,7 +263,7 @@ export function ChangesPanel(props) {
       // No message: the host summarises the staged diff itself.
       const result = await commitChanges(sessionId, { mode, push, files })
       if (result.ok === true) {
-        showToast(t('commitDone'), true)
+        showToast(result.warning ?? t('commitDone'), result.warning === null || result.warning === undefined)
         const next = await branchesOf(sessionId)
         setBranches({ current: next.current, list: next.branches })
         await load()
