@@ -3,9 +3,6 @@ import { build } from 'esbuild'
 
 const shared = {
   bundle: true,
-  // A per-build id: UI keys that should reset with every build (like a stored
-  // layout width) can embed it instead of being bumped by hand.
-  define: { __BUILD_ID__: JSON.stringify(String(Date.now())) },
   format: 'iife',
   target: 'es2022',
   legalComments: 'none',

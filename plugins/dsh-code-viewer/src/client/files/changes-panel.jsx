@@ -7,10 +7,13 @@ import { React, primitives } from '../context.js'
 import { branchesOf, changesOf, checkout, commitChanges, diffTextOf, fileAddress } from '../requests.js'
 
 /** Default width of the changed-files tree, also used by the reset gesture. */
-const DEFAULT_TREE_WIDTH = 300
+const DEFAULT_TREE_WIDTH = 260
+/** Shared resize bounds for both file trees. */
+const MIN_TREE_WIDTH = 160
+const MAX_TREE_WIDTH = 720
 
-/** Layout memories reset with every build, so a new default width takes effect. */
-const WIDTH_KEY = `cv-changes-tree-width-${typeof __BUILD_ID__ === 'undefined' ? 'dev' : __BUILD_ID__}`
+/** Stable key: the tweaked width survives rebuilds and page reloads. */
+const WIDTH_KEY = 'dsh-code-viewer.changesFilesWidth'
 
 /** Natural, case-insensitive order over path segments, like the file tree. */
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
@@ -165,7 +168,7 @@ export function ChangesPanel(props) {
   const draggingRef = useRef(false)
   const [treeWidth, setTreeWidth] = useState(() => {
     const saved = Number(window.localStorage.getItem(WIDTH_KEY))
-    return Number.isFinite(saved) && saved >= 90 ? saved : DEFAULT_TREE_WIDTH
+    return Number.isFinite(saved) && saved >= MIN_TREE_WIDTH ? saved : DEFAULT_TREE_WIDTH
   })
 
   useEffect(() => {
@@ -177,8 +180,8 @@ export function ChangesPanel(props) {
     if (!draggingRef.current) return
     const box = splitRef.current?.getBoundingClientRect()
     if (box === undefined || box === null) return
-    const max = Math.max(box.width - 160, 90)
-    setTreeWidth(Math.min(Math.max(box.right - event.clientX, 90), max))
+    const max = Math.min(MAX_TREE_WIDTH, Math.max(box.width * 0.6, MIN_TREE_WIDTH))
+    setTreeWidth(Math.min(Math.max(box.right - event.clientX, MIN_TREE_WIDTH), max))
   }
 
   const endResize = () => {
@@ -203,8 +206,8 @@ export function ChangesPanel(props) {
     if (draggingRef.current) return
     draggingRef.current = true
     window.addEventListener('pointermove', resizeMove)
-    window.addEventListener('pointerup', endResize)
-    window.addEventListener('pointercancel', endResize)
+    window.addEventListener('pointerup', endResize, true)
+    window.addEventListener('pointercancel', endResize, true)
     document.body.style.userSelect = 'none'
     document.body.style.cursor = 'col-resize'
   }

@@ -231,7 +231,7 @@ body[data-ds-dark-theme] .dsh-code-viewer .cm-editor.cm-focused .cm-selectionBac
 .cv-changes-tree { position: relative; }
 .cv-changes-splitter { position: absolute; top: 0; bottom: 0; left: -10px; width: 20px;
   z-index: 2; cursor: col-resize; background: transparent; touch-action: none; }
-.cv-changes-tree { display: flex; flex: 0 0 clamp(100px, 34%, 300px); flex-direction: column; min-height: 0; min-width: 0;
+.cv-changes-tree { display: flex; flex: 0 0 clamp(100px, 34%, 260px); flex-direction: column; min-height: 0; min-width: 0;
   border-left: 1px solid var(--dsw-alias-border-l1); }
 .cv-changes-tree-head { flex: 0 0 auto; padding: 8px 12px; color: var(--dsw-alias-label-tertiary);
   border-bottom: 1px solid var(--dsw-alias-border-l1); }

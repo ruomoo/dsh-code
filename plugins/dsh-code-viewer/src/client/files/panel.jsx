@@ -82,6 +82,22 @@ function isHiddenName(name) {
   return HIDDEN.has(name) || name.startsWith('.')
 }
 
+const MIN_TREE_WIDTH = 160
+const MAX_TREE_WIDTH = 720
+
+const FILES_WIDTH_KEY = 'dsh-code-viewer.filesWidth'
+
+/** Restore the tree width, or fall back to the host-like default. */
+function readFilesWidth() {
+  try {
+    const saved = Number(window.localStorage.getItem(FILES_WIDTH_KEY))
+    if (Number.isFinite(saved) && saved >= MIN_TREE_WIDTH) return saved
+  } catch {
+    // Storage may be denied; the default still works.
+  }
+  return 260
+}
+
 function rowsOf(base, entries, showHidden = false) {
   return entries
     .filter(entry => showHidden || !isHiddenName(entry.name))
@@ -141,6 +157,58 @@ export function createFilesPanel({ ctx, page = false }) {
     const [gitManaged, setGitManaged] = useState(() => (sameSession ? cache.gitManaged : false))
     const [gitMarks, setGitMarks] = useState(() => (sameSession ? cache.gitMarks : {}))
     const [query, setQuery] = useState('')
+    const [width, setWidth] = useState(readFilesWidth)
+    const widthRef = useRef(width)
+    widthRef.current = width
+    const dragRef = useRef(false)
+    const dragStart = useRef({ x: 0, width: 0 })
+
+    useEffect(() => {
+      try { window.localStorage.setItem(FILES_WIDTH_KEY, String(Math.round(width))) } catch { /* storage may be denied */ }
+    }, [width])
+
+    // Window-level move/up so the drag survives leaving the thin handle.
+    useEffect(() => {
+      const move = (event) => {
+        if (!dragRef.current) return
+        const parent = rootRef.current?.parentElement
+        const room = parent === undefined || parent === null ? MAX_TREE_WIDTH : parent.clientWidth * 0.6
+        const max = Math.min(MAX_TREE_WIDTH, Math.max(room, MIN_TREE_WIDTH))
+        const next = Math.min(Math.max(dragStart.current.width + (dragStart.current.x - event.clientX), MIN_TREE_WIDTH), max)
+        setWidth(next)
+      }
+      // Any pointer release or focus loss ends the drag and restores the cursor,
+      // so a missed event can never leave the page stuck in col-resize.
+      const stop = () => {
+        if (!dragRef.current) return
+        dragRef.current = false
+        document.body.style.userSelect = ''
+        document.body.style.cursor = ''
+      }
+      window.addEventListener('pointermove', move)
+      window.addEventListener('pointerup', stop, true)
+      window.addEventListener('pointercancel', stop, true)
+      window.addEventListener('blur', stop)
+      return () => {
+        window.removeEventListener('pointermove', move)
+        window.removeEventListener('pointerup', stop, true)
+        window.removeEventListener('pointercancel', stop, true)
+        window.removeEventListener('blur', stop)
+        document.body.style.userSelect = ''
+        document.body.style.cursor = ''
+      }
+    }, [])
+
+    const startResize = (event) => {
+      event.preventDefault()
+      dragRef.current = true
+      dragStart.current = { x: event.clientX, width: widthRef.current }
+      document.body.style.userSelect = 'none'
+      document.body.style.cursor = 'col-resize'
+    }
+
+    const resetResize = () => setWidth(260)
+
     const [showHidden, setShowHidden] = useState(() => {
       if (sameSession) return cache.showHidden
       try { return window.localStorage.getItem(`dsh-code-viewer.showHidden.${sessionId ?? ''}`) === '1' } catch { return false }
@@ -328,7 +396,14 @@ export function createFilesPanel({ ctx, page = false }) {
     }
 
     return (
-      <div className={`cv-files${page ? ' cv-files-page' : ''}`} ref={rootRef}>
+      <div className={`cv-files${page ? ' cv-files-page' : ''}`} ref={rootRef}
+        style={page ? undefined : { width: `${Math.round(width)}px` }}>
+        {page
+          ? null
+          : (
+            <div className="cv-files-resize" role="separator" aria-orientation="vertical"
+              title={t('resizeTree')} onPointerDown={startResize} onDoubleClick={resetResize} />
+          )}
         <div className="cv-files-searchbar">
           <div className="cv-files-searchfield">
             <span className="cv-files-searchicon" aria-hidden="true">

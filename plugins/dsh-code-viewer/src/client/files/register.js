@@ -13,7 +13,7 @@ export const FILES_KIND = 'files'
 const FILES_CSS = `
 /* The host navigator beside a preview is a raised card: layer-1 fill, large
    radius, 8px inset, prominent elevation (FilesBody.module.css push). */
-.cv-files { display: flex; flex: none; flex-direction: column; box-sizing: border-box;
+.cv-files { position: relative; display: flex; flex: none; flex-direction: column; box-sizing: border-box;
   width: 260px; height: auto; min-height: 0; min-width: 0; margin: 8px;
   align-self: stretch; overflow: hidden;
   color: var(--dsw-alias-label-primary);
@@ -22,6 +22,10 @@ const FILES_CSS = `
   border: 0; border-radius: var(--dsw-radius-lg);
   box-shadow: var(--dsw-elevation-prominent);
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l3); }
+/* Invisible drag handle on the tree's left edge; double-click resets the width. */
+.cv-files-resize { position: absolute; top: 0; bottom: 0; left: -6px; width: 12px; z-index: 3;
+  cursor: col-resize; background: transparent; touch-action: none; }
+
 /* The page variant fills its pane instead of floating. */
 .cv-files-page { flex: 1 1 auto; width: auto; margin: 0; border-radius: 0; box-shadow: none; }
 
