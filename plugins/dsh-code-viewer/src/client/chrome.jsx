@@ -240,11 +240,12 @@ export function ReferencesPanel({ refs, t, onOpen, onClose }) {
 export function TerminalButton({ t, onOpen }) {
   return (
     <button className="cv-term" title={t('terminal')} aria-label={t('terminal')} onClick={onOpen}>
+      {/* 16px canvas, glyph fills most of it — matches host toolbar icon weight. */}
       <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"
-        strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1.75" />
-        <path d="M4.25 6.1 6.4 7.9l-2.15 1.8" />
-        <path d="M8.4 9.9h3.35" />
+        strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <rect x="1.5" y="2" width="13" height="12" rx="2" />
+        <path d="M4.25 5.75 6.75 8l-2.5 2.25" />
+        <path d="M8.25 10.25h3.5" />
       </svg>
     </button>
   )

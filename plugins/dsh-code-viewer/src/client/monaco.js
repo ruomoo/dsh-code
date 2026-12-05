@@ -235,6 +235,7 @@ export async function createMonacoEngine({ text, suffix, wrap, onClick, onHover,
     kind: 'monaco',
     container,
     scrollElement: scroller,
+    lineCount: () => model.getLineCount(),
     /** Append only the part of the accumulated text the view has not shown yet. */
     appendText(accumulated) {
       if (accumulated.length <= rendered) return
@@ -248,15 +249,36 @@ export async function createMonacoEngine({ text, suffix, wrap, onClick, onHover,
       editor.updateOptions({ wordWrap: next ? 'on' : 'off' })
     },
     /**
+     * Put the caret on a 1-based line/column without changing scroll.
+     * Used for same-file Cmd+Click so the viewport stays put.
+     * @param {number} line - target line.
+     * @param {number} [column] - 1-based column, e.g. the symbol's name.
+     */
+    placeCaret(line, column = 1) {
+      const clamped = Math.min(Math.max(1, line), model.getLineCount())
+      const col = Math.min(Math.max(1, column), model.getLineMaxColumn(clamped))
+      editor.setPosition({ lineNumber: clamped, column: col })
+      editor.focus()
+    },
+    /**
      * Put the caret on a 1-based line/column and bring that line near the top.
+     * Selects the word under the column when there is one, so a Cmd+Click
+     * landing paints the target symbol instead of an invisible caret.
      * @param {number} line - target line.
      * @param {number} [column] - 1-based column, e.g. the symbol's name.
      */
     scrollToLine(line, column = 1) {
       const clamped = Math.min(Math.max(1, line), model.getLineCount())
       const col = Math.min(Math.max(1, column), model.getLineMaxColumn(clamped))
-      editor.setPosition({ lineNumber: clamped, column: col })
+      const lineText = model.getLineContent(clamped)
+      let from = col
+      let to = col
+      while (from > 1 && /[\w$]/.test(lineText.charAt(from - 2))) from -= 1
+      while (to <= lineText.length && /[\w$]/.test(lineText.charAt(to - 1))) to += 1
+      if (to > from) editor.setSelection({ startLineNumber: clamped, startColumn: from, endLineNumber: clamped, endColumn: to })
+      else editor.setPosition({ lineNumber: clamped, column: col })
       editor.setScrollPosition({ scrollTop: Math.max(0, editor.getTopForLineNumber(clamped) - 8) })
+      editor.revealLineInCenterIfOutsideViewport(clamped)
       editor.focus()
     },
     /** Symbols for the toolbar outline; parsed from text, not from an editor state. */

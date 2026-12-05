@@ -12,6 +12,21 @@ import { fileAddress, hoverAt, listDirectory, navigate, parseAddress } from './r
 import { Crumbs, DirectoryMenu, HoverTip, MenuShell, ReferencesPanel, SymbolMenu, TerminalButton } from './chrome.jsx'
 
 /**
+ * Coerce a navigation coordinate from the host. Some hosts pass numbers; others
+ * stringify params, and a strict `typeof === 'number'` check would skip the jump.
+ * @param {unknown} value - raw `line` or `character` from tab navigation params.
+ * @returns {number | undefined} a 1-based integer, or undefined when absent/invalid.
+ */
+function asPositiveInt(value) {
+  if (typeof value === 'number' && Number.isFinite(value) && value >= 1) return Math.floor(value)
+  if (typeof value === 'string' && /^\d+$/.test(value)) {
+    const parsed = Number(value)
+    return parsed >= 1 ? parsed : undefined
+  }
+  return undefined
+}
+
+/**
  * Build one document body bound to one renderer engine.
  * @param {(options: object) => object | Promise<object>} createEngine - CodeMirror or Monaco.
  * @param {object} ctx - client context for workspace listing.
@@ -32,13 +47,15 @@ export function createCodeView(createEngine, ctx, rendererLabels = []) {
     const [outline, setOutline] = useState([])
     const [menu, setMenu] = useState(null)
     const [engineError, setEngineError] = useState(null)
+    /** Bumps when the renderer finishes mounting so pending line jumps can retry. */
+    const [engineGen, setEngineGen] = useState(0)
 
     const target = parseAddress(resourceAddress)
     const suffix = target?.path.split('.').pop()?.toLowerCase() ?? ''
     const info = props.useTabInfo()
     const navigation = info.tab.navigation
-    const navLine = typeof navigation.params?.line === 'number' ? navigation.params.line : undefined
-    const navColumn = typeof navigation.params?.character === 'number' ? navigation.params.character : undefined
+    const navLine = asPositiveInt(navigation.params?.line)
+    const navColumn = asPositiveInt(navigation.params?.character)
     const appliedNav = useRef(-1)
     const loadedText = content.kind === 'text' ? content.text : ''
     const latest = useRef('')
@@ -61,9 +78,10 @@ export function createCodeView(createEngine, ctx, rendererLabels = []) {
 
     /**
      * Open the breadcrumb picker at one directory level: the entry list is the
-     * parent's children (what VS Code shows), with the clicked segment selected.
+     * parent's children (what VS Code shows), with the clicked segment selected
+     * and already expanded so its children are visible without an extra click.
      * @param {string} parent - workspace-relative directory whose children list.
-     * @param {string} selected - segment path to highlight.
+     * @param {string} selected - segment path to highlight and pre-expand.
      * @param {number} x - viewport anchor left.
      * @param {number} y - viewport anchor top.
      */
@@ -71,8 +89,18 @@ export function createCodeView(createEngine, ctx, rendererLabels = []) {
       if (target === null) return
       setMenu({ kind: 'dir', parent, selected, x, y, entries: [], expanded: {}, loading: true })
       try {
-        const entries = await readDirectory(parent)
-        setMenu({ kind: 'dir', parent, selected, x, y, entries, expanded: {}, loading: false })
+        const shouldExpand = typeof selected === 'string' && selected.length > 0 && selected !== parent
+        const [entries, child] = await Promise.all([
+          readDirectory(parent),
+          shouldExpand
+            ? readDirectory(selected).then(
+              childEntries => ({ entries: childEntries, loading: false }),
+              error => ({ entries: [], error: String(error?.message ?? error), loading: false }),
+            )
+            : Promise.resolve(null),
+        ])
+        const expanded = child === null ? {} : { [selected]: child }
+        setMenu({ kind: 'dir', parent, selected, x, y, entries, expanded, loading: false })
       } catch (error) {
         setMenu({ kind: 'dir', parent, selected, x, y, entries: [], expanded: {}, error: String(error?.message ?? error), loading: false })
       }
@@ -200,14 +228,26 @@ export function createCodeView(createEngine, ctx, rendererLabels = []) {
       setOutline(engine.current?.outline() ?? [])
     }, [])
 
+    /** Resolve the path a navigation hit would open. */
+    const pathOfHit = (hit) => (
+      hit.filePath.startsWith('/') || hit.filePath.startsWith('..')
+        ? (hit.absolutePath ?? hit.filePath)
+        : hit.filePath
+    )
+
+    /** True when the hit lands in the file already shown in this tab. */
+    const isSameFile = (hit) => {
+      if (target === null) return false
+      const next = pathOfHit(hit).replace(/\\/g, '/')
+      const current = target.path.replace(/\\/g, '/')
+      return next === current || next.endsWith(`/${current}`)
+    }
+
     /** Open one target in a new sidebar tab, at its line and column. */
     const go = useCallback((hit) => {
       if (target === null) return
-      const address = hit.filePath.startsWith('/') || hit.filePath.startsWith('..')
-        ? (hit.absolutePath ?? hit.filePath)
-        : hit.filePath
-      props.openResource?.(fileAddress(target.sessionId, address), { line: hit.line, character: hit.character })
-    }, [target?.sessionId])
+      props.openResource?.(fileAddress(target.sessionId, pathOfHit(hit)), { line: hit.line, character: hit.character })
+    }, [target?.sessionId, target?.path])
 
     /** Cmd/Ctrl click navigates; alt click lists references. */
     const onClick = useCallback(async (cursor, operation) => {
@@ -224,11 +264,17 @@ export function createCodeView(createEngine, ctx, rendererLabels = []) {
           setTip({ x: 24, y: 48, text: t('noDefinition') })
           return
         }
+        // Same-file definitions stay put: place the caret, do not open a tab
+        // or pull the line to the top. Cross-file keeps the original jump.
+        if (isSameFile(hit)) {
+          engine.current?.placeCaret?.(hit.line, hit.character)
+          return
+        }
         go(hit)
       } catch (error) {
         setTip({ x: 24, y: 48, text: String(error.message ?? error) })
       }
-    }, [go, t])
+    }, [go, t, target?.sessionId, target?.path])
 
     // Create the renderer once; content and wrap arrive through props afterwards.
     useEffect(() => {
@@ -270,6 +316,9 @@ export function createCodeView(createEngine, ctx, rendererLabels = []) {
         scrollportRef(next.scrollElement)
         setOutline(next.outline())
         next.appendText(latest.current)
+        // Cmd+Click opens the tab with params.line before the engine exists;
+        // bump so the navigation effect retries against a live handle.
+        setEngineGen(value => value + 1)
       }).catch((error) => {
         setEngineError(String(error?.message ?? error))
         setTip({ x: 24, y: 48, text: String(error?.message ?? error) })
@@ -295,19 +344,27 @@ export function createCodeView(createEngine, ctx, rendererLabels = []) {
 
     // A virtualized body cannot expose source-line anchors, so it scrolls itself.
     // A target beyond the loaded pages asks the owner for the next page first.
+    // engineGen matters: openResource lands params before createEngine resolves.
     useEffect(() => {
       const handle = engine.current
       if (handle === null || navLine === undefined) return
-      if (handle.lineCount() >= navLine) {
+      const lines = typeof handle.lineCount === 'function' ? handle.lineCount() : 0
+      if (lines >= navLine) {
         if (appliedNav.current === navigation.revision) return
-        appliedNav.current = navigation.revision
-        handle.scrollToLine(navLine, navColumn)
-        return
+        // Wait one frame so the scroller has a real height after mount/append.
+        // Mark applied only after the frame runs; a cancelled rAF must retry.
+        const jump = () => {
+          appliedNav.current = navigation.revision
+          handle.scrollToLine(navLine, navColumn)
+        }
+        const raf = window.requestAnimationFrame(jump)
+        return () => window.cancelAnimationFrame(raf)
       }
       if (content.kind === 'text' && !content.eof) {
         handle.scrollElement.scrollTop = handle.scrollElement.scrollHeight
       }
-    }, [navLine, navigation.revision, loadedText, content.kind, content.eof])
+      return undefined
+    }, [navLine, navColumn, navigation.revision, loadedText, content.kind, content.eof, engineGen])
 
     // Dismiss transient UI on Escape.
     useEffect(() => {

@@ -15,7 +15,7 @@ import {
   HighlightStyle, bracketMatching, codeFolding, foldGutter, foldKeymap,
   indentOnInput, syntaxHighlighting,
 } from '@codemirror/language'
-import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search'
+import { search, searchKeymap } from '@codemirror/search'
 import { javascript } from '@codemirror/lang-javascript'
 import { python } from '@codemirror/lang-python'
 import { java } from '@codemirror/lang-java'
@@ -55,10 +55,12 @@ const LANGUAGES = {
 
 /** The view theme; colors are host tokens so theme switches need no reload. */
 const theme = EditorView.theme({
+  // No background here: the preview root already paints it. An opaque background
+  // on .cm-editor would be painted over the negative-z selection layer and hide
+  // the selection and cursor entirely.
   '&': {
     height: '100%',
     fontSize: '12.5px',
-    backgroundColor: 'var(--dsw-alias-bg-document-preview)',
     color: 'var(--dsw-alias-label-document-preview)',
   },
   '.cm-scroller': {
@@ -66,7 +68,13 @@ const theme = EditorView.theme({
     lineHeight: '1.55',
     overflow: 'auto',
   },
-  '.cm-content': { padding: '8px 0 40vh' },
+  '.cm-content': {
+    padding: '8px 0 40vh',
+    // Host shells often set user-select:none on the sidebar; without this,
+    // native double-click never seeds a range for drawSelection to paint.
+    userSelect: 'text',
+    WebkitUserSelect: 'text',
+  },
   // A read-only editor still shows the caret and a selection; both must be
   // visible without relying on host tokens that may be absent.
   '.cm-cursor, .cm-dropCursor': {
@@ -82,7 +90,11 @@ const theme = EditorView.theme({
   '.cm-activeLineGutter': { backgroundColor: 'transparent' },
   '.cm-activeLine': { backgroundColor: 'var(--dsw-alias-bg-layer-2)' },
   '&.cm-focused': { outline: 'none' },
-  '.cm-selectionBackground': { backgroundColor: 'rgba(64, 120, 242, 0.4) !important' },
+  // Paint both focused and unfocused ranges; host themes sometimes zero the
+  // unfocused layer so a read-only click looks like it selected nothing.
+  '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': {
+    backgroundColor: 'rgba(64, 120, 242, 0.4) !important',
+  },
   '::selection': { backgroundColor: 'rgba(64, 120, 242, 0.4)' },
   '.cm-foldGutter span': { cursor: 'pointer', opacity: '0.7' },
   '.cm-searchMatch': { backgroundColor: 'var(--dsw-alias-bg-multi-select)' },
@@ -122,6 +134,8 @@ const hoverLinkField = StateField.define({
 export function createEditor({ text, wrap, language, onClick, onHover, onSelection }) {
   /** Last pointer position inside the editor, used when a modifier is pressed without moving. */
   let pointer = null
+  /** True while a mouse button is down; hover must not fire mid gesture. */
+  let pointerDown = false
   const wrapCompartment = new Compartment()
   const languageCompartment = new Compartment()
   const extensions = [
@@ -130,7 +144,6 @@ export function createEditor({ text, wrap, language, onClick, onHover, onSelecti
     codeFolding(),
     drawSelection(),
     highlightActiveLine(),
-    highlightSelectionMatches(),
     search({ top: true }),
     bracketMatching(),
     indentOnInput(),
@@ -149,9 +162,17 @@ export function createEditor({ text, wrap, language, onClick, onHover, onSelecti
     }),
     hoverLinkField,
     EditorView.domEventHandlers({
+      mousedown() {
+        pointerDown = true
+        return false
+      },
+      mouseup() {
+        pointerDown = false
+        return false
+      },
       click(event, view) {
         const position = view.posAtCoords({ x: event.clientX, y: event.clientY })
-        if (position < 0) return false
+        if (position == null) return false
         const line = view.state.doc.lineAt(position)
         const cursor = { line: line.number, character: position - line.from + 1 }
         if (event.metaKey || event.ctrlKey) {
@@ -166,23 +187,40 @@ export function createEditor({ text, wrap, language, onClick, onHover, onSelecti
         }
         return false
       },
+      // Belt-and-suspenders: host CSS / hover re-renders can drop the native
+      // range before drawSelection paints it. Force the word into editor state.
+      dblclick(event, view) {
+        if (event.metaKey || event.ctrlKey || event.altKey) return false
+        const position = view.posAtCoords({ x: event.clientX, y: event.clientY })
+        if (position == null) return false
+        const word = view.state.wordAt(position)
+        if (word === null) return false
+        view.dispatch({
+          selection: { anchor: word.from, head: word.to },
+          userEvent: 'select.pointer',
+        })
+        view.focus()
+        return true
+      },
       mousemove(event, view) {
         pointer = { x: event.clientX, y: event.clientY }
         const position = view.posAtCoords(pointer)
-        if (position < 0) return false
+        if (position == null) return false
         // Cmd/Ctrl hover: VS Code underlines the symbol and shows a link cursor.
         if (event.metaKey || event.ctrlKey) {
           applyLink(view.state.wordAt(position))
           return false
         }
         applyLink(null)
-        if (onHover === undefined) return false
+        // A hover tip setState mid double-click can race the selection paint.
+        if (pointerDown || onHover === undefined) return false
         const line = view.state.doc.lineAt(position)
         onHover({ line: line.number, character: position - line.from + 1 }, event)
         return false
       },
       mouseleave() {
         pointer = null
+        pointerDown = false
         applyLink(null)
         return false
       },
@@ -220,7 +258,7 @@ export function createEditor({ text, wrap, language, onClick, onHover, onSelecti
   const showLinkAtPointer = () => {
     if (pointer === null) return
     const position = view.posAtCoords(pointer)
-    if (position < 0) return
+    if (position == null) return
     applyLink(view.state.wordAt(position))
   }
   /** Pressing the modifier must react before the pointer moves again. */
@@ -249,7 +287,22 @@ export function createEditor({ text, wrap, language, onClick, onHover, onSelecti
       view.dispatch({ effects: languageCompartment.reconfigure(next ?? []) })
     },
     /**
+     * Put the caret on a 1-based line/column without changing scroll.
+     * Used for same-file Cmd+Click so the viewport stays put.
+     * @param {number} line - target line.
+     * @param {number} [column] - 1-based column, e.g. the symbol's name.
+     */
+    placeCaret(line, column = 1) {
+      const clamped = Math.min(Math.max(1, line), view.state.doc.lines)
+      const target = view.state.doc.line(clamped)
+      const at = Math.min(target.from + Math.max(0, column - 1), target.to)
+      view.dispatch({ selection: { anchor: at } })
+      view.focus()
+    },
+    /**
      * Put the caret on a 1-based line/column and bring that line near the top.
+     * Selects the word under the column when there is one, so a Cmd+Click
+     * landing paints the target symbol instead of an invisible caret.
      * @param {number} line - target line.
      * @param {number} [column] - 1-based column, e.g. the symbol's name.
      */
@@ -257,9 +310,13 @@ export function createEditor({ text, wrap, language, onClick, onHover, onSelecti
       const clamped = Math.min(Math.max(1, line), view.state.doc.lines)
       const target = view.state.doc.line(clamped)
       const at = Math.min(target.from + Math.max(0, column - 1), target.to)
+      const word = view.state.wordAt(at)
+      const selection = word === null
+        ? { anchor: at }
+        : { anchor: word.from, head: word.to }
       view.dispatch({
         effects: EditorView.scrollIntoView(at, { y: 'start', yMargin: 8 }),
-        selection: { anchor: at },
+        selection,
       })
       view.focus()
     },

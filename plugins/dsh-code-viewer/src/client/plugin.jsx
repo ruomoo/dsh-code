@@ -98,6 +98,16 @@ body[data-ds-dark-theme] .dsh-code-viewer .cv-menu-item:focus-visible { outline-
 .dsh-code-viewer .cv-main { display: flex; flex: 1 1 auto; min-height: 0; }
 .dsh-code-viewer .cv-editor { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: hidden; }
 .dsh-code-viewer .cv-editor .cm-editor { flex: 1 1 auto; height: 100%; min-height: 0; }
+/* Survive host user-select:none / transparent selection tokens. */
+.dsh-code-viewer .cm-content { user-select: text; -webkit-user-select: text; }
+.dsh-code-viewer .cm-selectionBackground,
+.dsh-code-viewer .cm-editor.cm-focused .cm-selectionBackground {
+  background-color: rgba(64, 120, 242, 0.4) !important;
+}
+body[data-ds-dark-theme] .dsh-code-viewer .cm-selectionBackground,
+body[data-ds-dark-theme] .dsh-code-viewer .cm-editor.cm-focused .cm-selectionBackground {
+  background-color: rgba(97, 175, 239, 0.45) !important;
+}
 .dsh-code-viewer .cv-refs { max-height: 30%; overflow: auto; border-top: 1px solid var(--dsw-alias-border-l1);
   font-size: 12px; padding: 4px 0; }
 .dsh-code-viewer .cv-refs header { display: flex; justify-content: space-between; padding: 2px 10px;
@@ -119,11 +129,16 @@ body[data-ds-dark-theme] .dsh-code-viewer .cv-menu-item:focus-visible { outline-
 .dsh-code-viewer .cv-tip .cv-code { margin: 4px 0; padding: 0; background: transparent; overflow-x: auto;
   font-family: var(--dsh-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: 12px; line-height: 1.45; white-space: pre; }
-.cv-term-host { display: flex; align-items: center; flex: 0 0 auto; padding-right: 8px; }
-.cv-term { display: flex; align-items: center; justify-content: center; background: transparent; border: 0;
-  cursor: pointer; border-radius: 4px; padding: 3px; color: var(--dsw-alias-label-secondary); }
+/* No extra padding: the preview header already spaces children with its own
+   gap; padding-right here used to double the space after the terminal. */
+.cv-term-host { display: inline-flex; align-items: center; justify-content: center;
+  flex: 0 0 auto; margin: 0; padding: 0; }
+.cv-term { display: inline-flex; align-items: center; justify-content: center;
+  box-sizing: border-box; width: 28px; height: 28px; margin: 0; padding: 0;
+  background: transparent; border: 0; cursor: pointer; border-radius: 4px;
+  color: var(--dsw-alias-label-secondary); }
 .cv-term:hover { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }
-.cv-term svg { display: block; }
+.cv-term svg { display: block; width: 16px; height: 16px; }
 .dsh-code-viewer .cv-empty { padding: 16px; color: var(--dsw-alias-label-tertiary); font-size: 12px; }
 `
 
@@ -188,6 +203,7 @@ function cmEngine(options) {
     lineCount: () => handle.view.state.doc.lines,
     appendText: handle.appendText,
     setWrap: handle.setWrap,
+    placeCaret: handle.placeCaret,
     scrollToLine: handle.scrollToLine,
     outline: () => outlineOf(handle.view.state),
     breadcrumb: offset => breadcrumbOf(handle.view.state, offset),
@@ -242,7 +258,13 @@ export function createPlugin(React, ReactDOM) {
           name: 'sidebar.right.tab.document',
           key: renderer.id,
           locale: NS,
-          inject: () => ({ openResource: (address, params) => ctx.sidebarRight.openResource(address, { params }) }),
+          inject: () => ({
+            openResource: (address, params) => ctx.sidebarRight.openResource(address, {
+              params,
+              destination: 'sidebar',
+              revealIfOpened: true,
+            }),
+          }),
         }, createCodeView(renderer.create, ctx, RENDERERS.map(item => item.label)))), `code-viewer: ${renderer.label} body`)
       }
     },

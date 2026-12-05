@@ -229,6 +229,58 @@ const report = await page.evaluate(async (text) => {
   check('navigation got line 7', opened[0]?.params?.line === 7, JSON.stringify(opened[0] ?? null))
   check('navigation address keeps session', String(opened[0]?.address).startsWith('dsh-resource://file/session/s1/src/b.ts'))
 
+  // Same-file Cmd+Click: caret moves, viewport and openResource stay put.
+  const openedBeforeSame = opened.length
+  const scrollBeforeSame = container.querySelector('.cm-scroller')?.scrollTop ?? 0
+  window.fetch = async (url) => {
+    const text = String(url)
+    requests.push(text)
+    if (text.includes('/hover')) {
+      return { ok: true, json: async () => ({ contents: '```typescript\nfunction foo(): number\n```\n\nThe entry point.' }) }
+    }
+    return {
+      ok: true,
+      json: async () => ({ targets: [
+        { filePath: 'plugins/src/app.ts', absolutePath: '/w/plugins/src/app.ts', line: 1, character: 17 },
+      ] }),
+    }
+  }
+  const defLine = [...container.querySelectorAll('.cm-line')].find(node => node.textContent.includes('export function foo'))
+  if (defLine !== undefined) {
+    const box = defLine.getBoundingClientRect()
+    defLine.dispatchEvent(new MouseEvent('click', {
+      bubbles: true, clientX: box.left + 80, clientY: box.top + 6, metaKey: true,
+    }))
+    await wait(300)
+  }
+  const scrollAfterSame = container.querySelector('.cm-scroller')?.scrollTop ?? 0
+  check('same-file definition does not open a tab', opened.length === openedBeforeSame, `opened=${opened.length - openedBeforeSame}`)
+  check('same-file definition keeps scroll', scrollAfterSame === scrollBeforeSame, `before=${scrollBeforeSame} after=${scrollAfterSame}`)
+
+  // Restore the cross-file mock for later Cmd+Click checks.
+  window.fetch = async (url) => {
+    const text = String(url)
+    requests.push(text)
+    if (text.includes('/hover')) {
+      return { ok: true, json: async () => ({ contents: '```typescript\nfunction foo(): number\n```\n\nThe entry point.' }) }
+    }
+    if (text.includes('findReferences')) {
+      return {
+        ok: true,
+        json: async () => ({ targets: [
+          { filePath: 'src/b.ts', absolutePath: '/w/src/b.ts', line: 2, character: 3 },
+          { filePath: 'src/c.ts', absolutePath: '/w/src/c.ts', line: 5, character: 1 },
+        ] }),
+      }
+    }
+    return {
+      ok: true,
+      json: async () => ({ targets: [
+        { filePath: 'src/b.ts', absolutePath: '/w/src/b.ts', line: 7, character: 9 },
+      ] }),
+    }
+  }
+
   // Alt+Click lists references.
   if (callLine !== undefined) {
     const box = callLine.getBoundingClientRect()
@@ -259,6 +311,31 @@ const report = await page.evaluate(async (text) => {
   const scroller = container.querySelector('.cm-scroller')
   check('line navigation scrolled the viewport', (scroller?.scrollTop ?? 0) > 0, String(scroller?.scrollTop ?? 0))
 
+  // String params (as some hosts serialize them) must still land the caret.
+  const stringNavProps = {
+    ...props(1),
+    useTabInfo: () => ({
+      tab: {
+        navigation: { address: '', revision: 'str-150', params: { line: '150', character: '7' } },
+        actions: { openTab: (kind, options) => terminalOpens.push({ kind, options }) },
+      },
+    }),
+  }
+  root.render(React.createElement(Body, stringNavProps))
+  await wait(400)
+  const stringScroll = container.querySelector('.cm-scroller')?.scrollTop ?? 0
+  const stringSelected = await (async () => {
+    // Give the rAF jump one more tick.
+    await wait(50)
+    return {
+      scroll: container.querySelector('.cm-scroller')?.scrollTop ?? 0,
+      painted: container.querySelectorAll('.cm-selectionBackground').length,
+      active: container.querySelector('.cm-activeLine')?.textContent ?? '',
+    }
+  })()
+  check('string line params still scroll', stringSelected.scroll > 0 || stringScroll > 0, JSON.stringify(stringSelected))
+  check('string line params select the target', /v149/.test(stringSelected.active) || stringSelected.painted > 0, JSON.stringify(stringSelected))
+
   // Monaco: the second renderer, loaded on demand from the served AMD build.
   const monacoSlot = captured.slots[1]
   check('monaco slot key matches its definition', monacoSlot?.options?.key === captured.definitions[1]?.id, monacoSlot?.options?.key)
@@ -280,18 +357,24 @@ const report = await page.evaluate(async (text) => {
     `editor=${Math.round(box?.width ?? 0)}x${Math.round(box?.height ?? 0)} container=${Math.round(containerBox.width)}x${Math.round(containerBox.height)}`)
   check('monaco css applied', (document.querySelectorAll('style').length > 0) && getComputedStyle(monacoEditor ?? document.body).position !== '', String(document.styleSheets.length))
 
-  // Directory breadcrumb: a folder segment lists the workspace directory.
+  // Directory breadcrumb: a folder segment lists the workspace directory and
+  // pre-expands the clicked segment so its children are visible immediately.
   const dirSegment = [...document.querySelectorAll('.cv-crumbs .cv-seg')].find(node => node.textContent === 'src')
   dirSegment?.click()
   await wait(250)
   const siblingRows = [...container.querySelectorAll('.cv-menu .cv-menu-item')]
   const siblingText = siblingRows.map(node => node.textContent)
-  check('folder segment lists its siblings', siblingText.some(name => name.includes('readme.md')) && !siblingText.some(name => name.includes('b.ts')), siblingText.join(' | '))
+  check('folder segment lists its siblings', siblingText.some(name => name.includes('readme.md')) && siblingText.some(name => name.includes('src')), siblingText.join(' | '))
   const selectedRow = container.querySelector('.cv-menu .cv-menu-selected')
   check('clicked segment is selected in the picker', selectedRow !== null && selectedRow.textContent.includes('src'), selectedRow?.textContent ?? 'none')
+  check('selected folder is expanded on open', siblingText.some(name => name.includes('sub')) && siblingText.some(name => name.includes('b.ts')), siblingText.join(' | '))
 
-  // Inline expansion: the picker stays, the folder opens under itself.
+  // Toggle collapses the pre-expanded folder; a second click expands again.
   const srcRow = siblingRows.find(node => node.textContent.includes('src'))
+  srcRow?.click()
+  await wait(250)
+  const collapsedText = [...container.querySelectorAll('.cv-menu .cv-menu-item')].map(node => node.textContent)
+  check('folder collapses inside the picker', !collapsedText.some(name => name.includes('b.ts')), collapsedText.join(' | '))
   srcRow?.click()
   await wait(250)
   const expandedText = [...container.querySelectorAll('.cv-menu .cv-menu-item')].map(node => node.textContent)
@@ -301,13 +384,15 @@ const report = await page.evaluate(async (text) => {
   await wait(200)
   check('folder menu opens a file', opened.some(hit => hit.address.endsWith('/plugins/src/b.ts')), JSON.stringify(opened.map(hit => hit.address)))
 
-  // The top segment lists the workspace root (its parent), still with a selection.
+  // The top segment lists the workspace root (its parent), still with a selection,
+  // and pre-expands `plugins` so its children show under it.
   document.querySelector('.cv-backdrop')?.click()
   await wait(100)
   ;[...document.querySelectorAll('.cv-crumbs .cv-seg')].find(node => node.textContent === 'plugins')?.click()
   await wait(250)
   const rootText = [...document.querySelectorAll('.cv-menu .cv-menu-item')].map(node => node.textContent)
   check('top segment lists the workspace root', rootText.some(name => name.includes('README.md')), rootText.join(' | '))
+  check('top segment pre-expands the clicked folder', rootText.some(name => name.includes('src')) && rootText.some(name => name.includes('readme.md')), rootText.join(' | '))
   document.querySelector('.cv-backdrop')?.click()
   await wait(100)
 
@@ -323,7 +408,7 @@ const report = await page.evaluate(async (text) => {
   const scrollerTop = container.querySelector('.cm-scroller')?.getBoundingClientRect().top ?? 0
   check('symbol click scrolls to its line', jumpScroll > 100, `found=${jumpItem !== undefined} scroll=${jumpScroll} active=${activeText}`)
   check('symbol click puts the cursor on that line', activeText.includes('v150'), activeText)
-  check('symbol click leaves a caret, not a selection', container.querySelectorAll('.cm-selectionBackground').length === 0, String(container.querySelectorAll('.cm-selectionBackground').length))
+  check('symbol click highlights the target word', container.querySelectorAll('.cm-selectionBackground').length > 0, String(container.querySelectorAll('.cm-selectionBackground').length))
   check('symbol click brings the line near the top', lineTop - scrollerTop < 40, String(Math.round(lineTop - scrollerTop)))
 
   return {
@@ -471,8 +556,43 @@ if (editing !== null) {
       && editing.selection.cursorColor !== 'rgba(0, 0, 0, 0)', detail: JSON.stringify(editing.selection) })
   report.checks.push({ name: 'typing stays blocked in read-only', pass: editing.unchanged, detail: `delta=${editing.typedLength}` })
   report.checks.push({ name: 'double-click selects the clicked word after hovering', pass: editing.picked === 'v20', detail: `picked=${editing.picked}` })
+  // Selecting a word must not paint its other occurrences as if selected.
+  report.checks.push({ name: 'no match highlight on other occurrences', pass: editing.dupProbe !== null && editing.dupProbe.matches.length === 0, detail: JSON.stringify(editing.dupProbe?.matches ?? null) })
 }
 console.log('EDITING', JSON.stringify(editing))
+
+// Hover tip mount (React setState) then double-click: selection must still paint.
+const afterTip = await (async () => {
+  const target = await page.evaluate(() => {
+    const line = [...document.querySelectorAll('#mount .cm-line')].find(node => node.textContent.includes('export function foo'))
+    const word = [...(line?.querySelectorAll('span') ?? [])].find(node => node.textContent === 'foo')
+    return (word ?? line)?.getBoundingClientRect().toJSON() ?? null
+  })
+  if (target === null) return null
+  await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2)
+  await page.waitForSelector('#mount .cv-tip', { timeout: 2000 }).catch(() => null)
+  await page.mouse.dblclick(target.x + target.width / 2, target.y + target.height / 2)
+  await page.waitForTimeout(200)
+  return page.evaluate(() => ({
+    native: window.getSelection()?.toString() ?? '',
+    painted: document.querySelectorAll('#mount .cm-selectionBackground').length,
+    text: document.querySelector('#mount .cm-selectionBackground') === null
+      ? null
+      : null,
+    selected: (() => {
+      const view = document.querySelector('#mount .cm-content')
+      return view?.ownerDocument.defaultView?.getSelection()?.toString() ?? ''
+    })(),
+  }))
+})()
+if (afterTip !== null) {
+  report.checks.push({
+    name: 'double-click still selects after hover tip appears',
+    pass: afterTip.painted > 0 || afterTip.native === 'foo' || afterTip.selected === 'foo',
+    detail: JSON.stringify(afterTip),
+  })
+}
+console.log('AFTER TIP', JSON.stringify(afterTip))
 
 const monacoClick = report.monacoBox === null ? null : await (async () => {
   await page.keyboard.down('Meta')
