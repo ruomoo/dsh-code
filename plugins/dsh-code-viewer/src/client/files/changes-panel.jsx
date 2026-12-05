@@ -6,6 +6,9 @@
 import { React, primitives } from '../context.js'
 import { branchesOf, changesOf, checkout, commitChanges, diffTextOf, fileAddress } from '../requests.js'
 
+/** Layout memories reset with every build, so a new default width takes effect. */
+const WIDTH_KEY = `cv-changes-tree-width-${typeof __BUILD_ID__ === 'undefined' ? 'dev' : __BUILD_ID__}`
+
 /** Natural, case-insensitive order over path segments, like the file tree. */
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
@@ -155,6 +158,55 @@ export function ChangesPanel(props) {
   const [unchecked, setUnchecked] = useState(() => new Set())
   const [flashPath, setFlashPath] = useState(null)
   const listRef = useRef(null)
+  const splitRef = useRef(null)
+  const draggingRef = useRef(false)
+  const [treeWidth, setTreeWidth] = useState(() => {
+    const saved = Number(window.localStorage.getItem(WIDTH_KEY))
+    return Number.isFinite(saved) && saved >= 90 ? saved : 300
+  })
+
+  useEffect(() => {
+    window.localStorage.setItem(WIDTH_KEY, String(Math.round(treeWidth)))
+  }, [treeWidth])
+
+  // Window-level listeners keep the drag alive outside the thin handle.
+  const resizeMove = (event) => {
+    if (!draggingRef.current) return
+    const box = splitRef.current?.getBoundingClientRect()
+    if (box === undefined || box === null) return
+    const max = Math.max(box.width - 160, 90)
+    setTreeWidth(Math.min(Math.max(box.right - event.clientX, 90), max))
+  }
+
+  const endResize = () => {
+    if (!draggingRef.current) return
+    draggingRef.current = false
+    window.removeEventListener('pointermove', resizeMove)
+    window.removeEventListener('pointerup', endResize)
+    window.removeEventListener('pointercancel', endResize)
+    document.body.style.userSelect = ''
+    document.body.style.cursor = ''
+  }
+
+  /** Drag the divider to resize the changed-files tree. */
+  const startResize = (event) => {
+    event.preventDefault()
+    if (draggingRef.current) return
+    draggingRef.current = true
+    window.addEventListener('pointermove', resizeMove)
+    window.addEventListener('pointerup', endResize)
+    window.addEventListener('pointercancel', endResize)
+    document.body.style.userSelect = 'none'
+    document.body.style.cursor = 'col-resize'
+  }
+
+  useEffect(() => () => {
+    window.removeEventListener('pointermove', resizeMove)
+    window.removeEventListener('pointerup', endResize)
+    window.removeEventListener('pointercancel', endResize)
+    document.body.style.userSelect = ''
+    document.body.style.cursor = ''
+  }, [])
   const timer = useRef(0)
 
   const load = useCallback(async () => {
@@ -532,11 +584,14 @@ export function ChangesPanel(props) {
       {state.files.length === 0 && state.managed && !state.loading
         ? <div className="cv-files-note">{t('noChanges')}</div>
         : null}
-      <div className="cv-changes-split">
+      <div className="cv-changes-split" ref={splitRef}>
         <div className="cv-changes-list" ref={listRef}>
           {ordered.map(file => renderFile(file))}
         </div>
-        <aside className="cv-changes-tree">
+        <aside className="cv-changes-tree" style={{ flex: `0 0 ${Math.round(treeWidth)}px` }}>
+          {/* Overlay handle on the tree's left edge: a reliable drag target. */}
+          <div className="cv-changes-splitter" role="separator" aria-orientation="vertical"
+            title={t('resizeTree')} onPointerDown={startResize} />
           <div className="cv-changes-tree-head">{scoped.length} {t('filesChanged')}</div>
           <div className="cv-changes-tree-body">
             {tree.map(node => renderTreeNode(node, 0))}

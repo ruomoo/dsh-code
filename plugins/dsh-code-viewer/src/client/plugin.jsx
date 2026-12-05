@@ -227,11 +227,15 @@ body[data-ds-dark-theme] .dsh-code-viewer .cm-editor.cm-focused .cm-selectionBac
 }
 .cv-changes-split { display: flex; flex: 1 1 auto; min-height: 0; }
 .cv-changes-list { flex: 1 1 auto; min-width: 0; overflow: auto; padding: 6px 0 16px; }
-.cv-changes-tree { display: flex; flex: 0 0 300px; flex-direction: column; min-height: 0;
+/* A wide invisible hit area around a thin visible line. */
+.cv-changes-tree { position: relative; }
+.cv-changes-splitter { position: absolute; top: 0; bottom: 0; left: -10px; width: 20px;
+  z-index: 2; cursor: col-resize; background: transparent; touch-action: none; }
+.cv-changes-tree { display: flex; flex: 0 0 clamp(100px, 34%, 300px); flex-direction: column; min-height: 0; min-width: 0;
   border-left: 1px solid var(--dsw-alias-border-l1); }
 .cv-changes-tree-head { flex: 0 0 auto; padding: 8px 12px; color: var(--dsw-alias-label-tertiary);
   border-bottom: 1px solid var(--dsw-alias-border-l1); }
-.cv-changes-tree-body { flex: 1 1 auto; overflow: auto; padding: 4px 0 12px; }
+.cv-changes-tree-body { flex: 1 1 auto; overflow-y: auto; overflow-x: hidden; padding: 4px 0 12px; }
 .cv-changes-tree-dir, .cv-changes-tree-file { display: flex; align-items: center; gap: 6px; width: 100%;
   padding: 3px 8px; border-radius: var(--dsw-radius-md); }
 .cv-changes-tree-dir:hover, .cv-changes-tree-file:hover { background: var(--dsw-alias-interactive-bg-hover); }
@@ -351,6 +355,7 @@ const en = {
   committed: 'Committed',
   pushed: 'Pushed',
   committedAndPushed: 'Committed and pushed',
+  resizeTree: 'Drag to resize',
   commitFailed: 'Commit failed',
   needSelection: 'Select at least one file to commit',
   expandAll: 'Expand all diffs',
@@ -401,6 +406,7 @@ const zh = {
   committed: '已提交',
   pushed: '已推送',
   committedAndPushed: '已提交并推送',
+  resizeTree: '拖动调整宽度',
   commitFailed: '提交失败',
   needSelection: '请至少勾选一个文件',
   expandAll: '展开全部差异',
