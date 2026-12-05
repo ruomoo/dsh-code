@@ -21,6 +21,7 @@
  */
 
 import { execFile } from 'node:child_process'
+import { userInfo } from 'node:os'
 import { readFile, stat, writeFile } from 'node:fs/promises'
 import { promisify } from 'node:util'
 import { extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
@@ -473,7 +474,15 @@ async function changedPaths(workspaceRoot, signal) {
 
 /** Run one git command in the workspace and normalize its failure text. */
 async function gitIn(workspaceRoot, args, signal, timeout = 60000) {
-  const result = await execFileAsync('git', ['-C', workspaceRoot, ...args], { signal, timeout, maxBuffer: 16 * 1024 * 1024 })
+  // A GUI-launched app may carry a sandboxed HOME, so pin it to the real user's
+  // home: SSH keys, known_hosts, and gitconfig all live there.
+  const realHome = userInfo().homedir
+  const result = await execFileAsync('git', ['-C', workspaceRoot, ...args], {
+    signal,
+    timeout,
+    maxBuffer: 16 * 1024 * 1024,
+    env: { ...process.env, HOME: realHome, GIT_TERMINAL_PROMPT: '0' },
+  })
   return result.stdout
 }
 
