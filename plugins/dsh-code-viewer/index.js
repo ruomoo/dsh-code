@@ -473,15 +473,25 @@ async function changedPaths(workspaceRoot, signal) {
 }
 
 /** Run one git command in the workspace and normalize its failure text. */
+/** Repository, attribute, and command-line selectors that must not leak into git. */
+const GIT_ENV_BLOCKLIST = [
+  'GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY',
+  'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_CONFIG', 'GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT',
+  'GIT_CEILING_DIRECTORIES', 'GIT_PREFIX', 'GIT_SHALLOW_FILE', 'GIT_GRAFT_FILE',
+  'GIT_REPLACE_REF_BASE', 'GIT_ATTR_SOURCE',
+]
+
 async function gitIn(workspaceRoot, args, signal, timeout = 60000) {
-  // A GUI-launched app may carry a sandboxed HOME, so pin it to the real user's
-  // home: SSH keys, known_hosts, and gitconfig all live there.
-  const realHome = userInfo().homedir
+  // Mirror dsh-experimental-worktree: drop inherited git selectors (a broken
+  // GIT_CONFIG_COUNT breaks every git call), and pin HOME to the real user's so
+  // SSH keys, known_hosts, and gitconfig resolve the same way the shell sees them.
+  const env = { ...process.env, HOME: userInfo().homedir, GIT_TERMINAL_PROMPT: '0' }
+  for (const key of GIT_ENV_BLOCKLIST) delete env[key]
   const result = await execFileAsync('git', ['-C', workspaceRoot, ...args], {
     signal,
     timeout,
     maxBuffer: 16 * 1024 * 1024,
-    env: { ...process.env, HOME: realHome, GIT_TERMINAL_PROMPT: '0' },
+    env,
   })
   return result.stdout
 }
@@ -498,7 +508,8 @@ async function commitOf(ctx, params, signal) {
   if (sessionId === undefined) throw new BadRequest('parameter "sessionId" is required')
   let message = (params.get('message') ?? '').trim()
   const branch = params.get('branch') ?? ''
-  const push = mode === 'push' || params.get('push') === '1'
+  // `mode` alone carries the intent; a lost `push` flag must not skip the push.
+  const push = mode === 'push' || mode === 'commit-push' || params.get('push') === '1'
   const filesParam = params.get('files') ?? ''
   let files = []
   const filesSpecified = filesParam.length > 0
@@ -590,7 +601,13 @@ async function commitOf(ctx, params, signal) {
         }
       }
     }
-    return { ok: true, steps, warning, pushError }
+    return {
+      ok: true,
+      steps,
+      warning,
+      pushError,
+      debug: { mode, push, files: files.length, workspaceRoot, head: (await gitIn(workspaceRoot, ['rev-parse', '--short', 'HEAD'], signal).catch(() => '')).trim() },
+    }
   } catch (error) {
     const text = (typeof error?.stderr === 'string' && error.stderr.trim().length > 0)
       ? error.stderr.trim()

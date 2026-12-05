@@ -250,7 +250,7 @@ export function ChangesPanel(props) {
   }
 
   /** Commit the work tree, optionally on a new branch and/or pushed. */
-  const runCommit = async ({ push, mode = 'commit' }) => {
+  const runCommit = async ({ mode = 'commit' }) => {
     setCommitOpen(false)
     if (sessionId === null) return
     setCommitBusy(true)
@@ -261,7 +261,8 @@ export function ChangesPanel(props) {
         return
       }
       // No message: the host summarises the staged diff itself.
-      const result = await commitChanges(sessionId, { mode, push, files })
+      const result = await commitChanges(sessionId, { mode, files })
+      console.info('[code-viewer] commit result', result)
       if (result.ok === true) {
         if (result.warning !== null && result.warning !== undefined) {
           console.warn('[code-viewer] push failed', result.warning, result.pushError ?? null)
@@ -493,7 +494,7 @@ export function ChangesPanel(props) {
           <button type="button" className="cv-changes-commit-main"
             disabled={commitBusy || selectedCount === 0}
             title={selectedCount === 0 ? t('needSelection') : t('commitAndPush')}
-            onClick={() => { void runCommit({ push: true, mode: 'commit' }) }}>
+            onClick={() => { void runCommit({ mode: 'commit-push' }) }}>
             {t('commitAndPush')}
           </button>
           <button type="button" className="cv-changes-commit-more" disabled={commitBusy || selectedCount === 0}
@@ -507,13 +508,13 @@ export function ChangesPanel(props) {
               <>
                 <div className="cv-changes-backdrop" onClick={() => setCommitOpen(false)} />
                 <div className="cv-changes-menu cv-changes-commit-menu">
-                  <button type="button" className="cv-changes-menu-item" onClick={() => { void runCommit({ push: true, mode: 'commit' }) }}>
+                  <button type="button" className="cv-changes-menu-item" onClick={() => { void runCommit({ mode: 'commit-push' }) }}>
                     {t('commitAndPush')}
                   </button>
-                  <button type="button" className="cv-changes-menu-item" onClick={() => { void runCommit({ push: false, mode: 'push' }) }}>
+                  <button type="button" className="cv-changes-menu-item" onClick={() => { void runCommit({ mode: 'push' }) }}>
                     {t('pushOnly')}
                   </button>
-                  <button type="button" className="cv-changes-menu-item" onClick={() => { void runCommit({ push: false, mode: 'commit' }) }}>
+                  <button type="button" className="cv-changes-menu-item" onClick={() => { void runCommit({ mode: 'commit' }) }}>
                     {t('commitOnly')}
                   </button>
                 </div>
