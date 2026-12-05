@@ -1,0 +1,280 @@
+/**
+ * Optional Monaco renderer.
+ *
+ * Monaco is served as its AMD build from the plugin's own host route
+ * (`/plugin/code-viewer/monaco/vs`), so the page never depends on a CDN and the
+ * main client bundle stays small: the loader script, the editor core, and the
+ * language workers are fetched only when this renderer is first used.
+ *
+ * The engine exposes the same small surface the CodeMirror engine does, so the
+ * preview chrome (breadcrumb, outline, references, hover, navigation) is shared.
+ */
+import { languageFor } from './codemirror.js'
+import { breadcrumbOfText, outlineOfText } from './outline.js'
+
+/** AMD build root served by the host half. */
+const BASE = '/plugin/code-viewer/monaco/vs'
+
+/** Monaco language id per suffix; unknown suffixes render as plain text. */
+const MONACO_LANGUAGES = {
+  ts: 'typescript',
+  tsx: 'typescript',
+  js: 'javascript',
+  py: 'python',
+  java: 'java',
+}
+
+/** One shared loader promise: the first Monaco body pays for the runtime. */
+let loading
+
+/**
+ * Load the AMD loader and the editor core once.
+ * @returns {Promise<object>} the `monaco` namespace.
+ */
+async function loadMonaco() {
+  if (window.monaco?.editor !== undefined) return window.monaco
+  loading ??= new Promise((resolve, reject) => {
+    // Another page script may already own an AMD loader (`define.amd`). Monaco's
+    // loader refuses to initialize in that case and the editor stays blank, so
+    // hide the foreign globals until Monaco has registered its modules.
+    const savedDefine = window.define
+    const savedRequire = window.require
+    const conflict = typeof savedDefine === 'function' && savedDefine.amd !== undefined
+    if (conflict) {
+      delete window.define
+      delete window.require
+    }
+    const restore = () => {
+      if (!conflict) return
+      window.define = savedDefine
+      window.require = savedRequire
+    }
+    const script = document.createElement('script')
+    script.src = `${BASE}/loader.js`
+    script.async = true
+    script.onerror = () => { restore(); reject(new Error('monaco: loader script failed')) }
+    script.onload = () => {
+      // Workers stay same-origin, so the default worker bootstrap resolves
+      // `vs/...` modules against this base.
+      window.MonacoEnvironment = { getWorkerUrl: () => `${BASE}/base/worker/workerMain.js` }
+      window.require.config({ paths: { vs: BASE } })
+      window.require(
+        ['vs/editor/editor.main'],
+        () => { restore(); resolve(window.monaco) },
+        (error) => { restore(); reject(error) },
+      )
+    }
+    document.head.appendChild(script)
+  })
+  return loading
+}
+
+/** @returns {boolean} whether the page currently shows the dark theme. */
+function isDark() {
+  return document.body.hasAttribute('data-ds-dark-theme')
+}
+
+/**
+ * Resolve one host design token to a concrete color.
+ *
+ * Custom properties can carry a `var(...)` token stream, which Monaco's color
+ * parser rejects (an invalid color can paint a white or red editor). A probe
+ * element makes the browser resolve the value for us.
+ * @param {string} token - CSS custom property name.
+ * @param {string} fallback - color used when the token is missing or invalid.
+ * @returns {string} a concrete rgb()/hex color.
+ */
+function resolveColor(token, fallback) {
+  const raw = getComputedStyle(document.body).getPropertyValue(token).trim()
+  if (raw === '') return fallback
+  if (!raw.startsWith('var(')) return /^#|^rgba?\(/.test(raw) ? raw : fallback
+  const probe = document.createElement('span')
+  probe.style.display = 'none'
+  probe.style.color = raw
+  document.body.appendChild(probe)
+  const value = getComputedStyle(probe).color
+  probe.remove()
+  return /^rgba?\(|^#/.test(value) ? value : fallback
+}
+
+/**
+ * Define one taskbar theme per mode from the host's design tokens.
+ * @param {object} monaco - the monaco namespace.
+ * @param {boolean} dark - which base to inherit.
+ * @returns {string} the theme id.
+ */
+function themeFor(monaco, dark) {
+  const id = dark ? 'dsh-code-dark' : 'dsh-code-light'
+  monaco.editor.defineTheme(id, {
+    base: dark ? 'vs-dark' : 'vs',
+    inherit: true,
+    rules: [],
+    colors: {
+      // Only host-derived colors are set: inherited theme colors are always valid,
+      // while Monaco rejects keywords like `transparent`.
+      'editor.background': resolveColor('--dsw-alias-bg-document-preview', dark ? '#151517' : '#ffffff'),
+      'editor.foreground': resolveColor('--dsw-alias-label-document-preview', dark ? '#d4d4d4' : '#1f1f1f'),
+    },
+  })
+  return id
+}
+
+/**
+ * Create one read-only Monaco view.
+ * @param {object} options - initial text, suffix, wrap preference, and gesture callbacks.
+ * @returns {Promise<object>} the engine handle shared with the CodeMirror one.
+ */
+export async function createMonacoEngine({ text, suffix, wrap, onClick, onHover, onSelection }) {
+  const monaco = await loadMonaco()
+  const container = document.createElement('div')
+  // Monaco sizes its editor from the host element; in the preview's flex column
+  // an auto-width child collapses to a few pixels, so pin both axes.
+  container.style.width = '100%'
+  container.style.height = '100%'
+  container.style.minWidth = '0'
+  container.style.position = 'relative'
+
+  let dark = isDark()
+  container.style.backgroundColor = resolveColor('--dsw-alias-bg-document-preview', dark ? '#151517' : '#ffffff')
+  const editor = monaco.editor.create(container, {
+    value: text,
+    language: MONACO_LANGUAGES[suffix] ?? 'plaintext',
+    theme: themeFor(monaco, dark),
+    readOnly: true,
+    domReadOnly: true,
+    automaticLayout: true,
+    minimap: { enabled: false },
+    scrollBeyondLastLine: false,
+    lineNumbers: 'on',
+    glyphMargin: false,
+    folding: true,
+    renderLineHighlight: 'line',
+    wordWrap: wrap ? 'on' : 'off',
+    fontSize: 12.5,
+    scrollbar: { verticalScrollbarSize: 10, horizontalScrollbarSize: 10 },
+  })
+  const model = editor.getModel()
+  // The first layout runs against the not-yet-mounted container; re-layout once
+  // it is attached and the preview has taken its final size.
+  let disposed = false
+  requestAnimationFrame(() => { if (!disposed) editor.layout() })
+  // The preview may take its final width after mount; one delayed pass avoids a
+  // zero-width editor when the first frame measured a transitioning pane.
+
+
+  // Follow the host's light/dark switch without reloading.
+  const observer = new MutationObserver(() => {
+    const next = isDark()
+    if (next === dark) return
+    dark = next
+    monaco.editor.setTheme(themeFor(monaco, dark))
+  })
+  observer.observe(document.body, { attributes: true, attributeFilter: ['data-ds-dark-theme'] })
+
+  editor.onMouseDown((event) => {
+    const position = event.target.position
+    if (position === null) return
+    const cursor = { line: position.lineNumber, character: position.column }
+    if (event.event.metaKey || event.event.ctrlKey) {
+      event.event.preventDefault()
+      onClick?.(cursor, 'definition')
+    } else if (event.event.altKey) {
+      event.event.preventDefault()
+      onClick?.(cursor, 'references')
+    }
+  })
+
+  // Cmd/Ctrl hover: underline the symbol and show a link cursor, like VS Code.
+  let linkIds = []
+  let metaHeld = false
+  /** Last position under the pointer, used when the modifier is pressed without moving. */
+  let pointerPosition = null
+  const updateLink = (position) => {
+    if (!metaHeld || position === null) {
+      linkIds = editor.deltaDecorations(linkIds, [])
+      editor.updateOptions({ mouseStyle: 'default' })
+      return
+    }
+    const word = model.getWordAtPosition(position)
+    linkIds = editor.deltaDecorations(linkIds, word === null ? [] : [{
+      range: new monaco.Range(position.lineNumber, word.startColumn, position.lineNumber, word.endColumn),
+      options: { inlineClassName: 'cv-link' },
+    }])
+    editor.updateOptions({ mouseStyle: word === null ? 'default' : 'pointer' })
+  }
+  const onModifier = (event) => {
+    const held = event.metaKey || event.ctrlKey
+    if (held === metaHeld) return
+    metaHeld = held
+    updateLink(held ? pointerPosition : null)
+  }
+  window.addEventListener('keydown', onModifier)
+  window.addEventListener('keyup', onModifier)
+
+  let hoverTimer = 0
+  editor.onMouseMove((event) => {
+    const position = event.target.position
+    pointerPosition = position
+    window.clearTimeout(hoverTimer)
+    updateLink(position)
+    if (position === null || metaHeld || onHover === undefined) return
+    const cursor = { line: position.lineNumber, character: position.column }
+    const point = { clientX: event.event.posx, clientY: event.event.posy }
+    hoverTimer = window.setTimeout(() => onHover(cursor, point), 350)
+  })
+
+  editor.onDidChangeCursorSelection(() => {
+    const offset = model.getOffsetAt(editor.getPosition())
+    onSelection?.(offset)
+  })
+
+  let rendered = text.length
+  const scroller = editor.getDomNode()?.querySelector('.monaco-scrollable-element') ?? editor.getDomNode()
+
+  return {
+    kind: 'monaco',
+    container,
+    scrollElement: scroller,
+    /** Append only the part of the accumulated text the view has not shown yet. */
+    appendText(accumulated) {
+      if (accumulated.length <= rendered) return
+      const added = accumulated.slice(rendered)
+      rendered = accumulated.length
+      const line = model.getLineCount()
+      const column = model.getLineMaxColumn(line)
+      model.applyEdits([{ range: new monaco.Range(line, column, line, column), text: added }])
+    },
+    setWrap(next) {
+      editor.updateOptions({ wordWrap: next ? 'on' : 'off' })
+    },
+    /**
+     * Put the caret on a 1-based line/column and bring that line near the top.
+     * @param {number} line - target line.
+     * @param {number} [column] - 1-based column, e.g. the symbol's name.
+     */
+    scrollToLine(line, column = 1) {
+      const clamped = Math.min(Math.max(1, line), model.getLineCount())
+      const col = Math.min(Math.max(1, column), model.getLineMaxColumn(clamped))
+      editor.setPosition({ lineNumber: clamped, column: col })
+      editor.setScrollPosition({ scrollTop: Math.max(0, editor.getTopForLineNumber(clamped) - 8) })
+      editor.focus()
+    },
+    /** Symbols for the toolbar outline; parsed from text, not from an editor state. */
+    outline() {
+      return outlineOfText(model.getValue(), languageFor(suffix))
+    },
+    /** Enclosing symbols at one offset, for the breadcrumb. */
+    breadcrumb(offset) {
+      return breadcrumbOfText(model.getValue(), languageFor(suffix), offset)
+    },
+    destroy() {
+      disposed = true
+      window.clearTimeout(hoverTimer)
+      window.removeEventListener('keydown', onModifier)
+      window.removeEventListener('keyup', onModifier)
+      observer.disconnect()
+      editor.dispose()
+      model?.dispose()
+    },
+  }
+}

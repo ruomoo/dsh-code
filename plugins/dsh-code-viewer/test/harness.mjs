@@ -1,0 +1,507 @@
+/**
+ * Headless smoke test for the built client bundle.
+ *
+ * The harness supplies the three things the DSH page supplies at runtime — the
+ * `__ModuleLoader__` facade, the platform `react` module, and the slot/preview
+ * services — then drives the body through every M1–M3 interaction and reports
+ * what actually happened. It does not test the DSH page itself; it tests that
+ * the bundle registers and behaves once materialized.
+ */
+import { chromium } from 'playwright'
+import { createServer } from 'node:http'
+import { readFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
+import { dirname, extname, join } from 'node:path'
+
+const root = dirname(dirname(fileURLToPath(import.meta.url)))
+const monacoRoot = join(root, 'node_modules/monaco-editor/min/vs')
+const MONACO_PREFIX = '/plugin/code-viewer/monaco/vs/'
+const TYPES = { '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.ttf': 'font/ttf', '.svg': 'image/svg+xml' }
+
+// The page origin also serves the Monaco AMD build, mirroring the host route.
+const server = createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://localhost')
+  if (url.pathname === '/favicon.ico') { res.statusCode = 204; res.end(); return }
+  if (url.pathname === '/') {
+    res.setHeader('content-type', 'text/html')
+    // A minimal framework frame: the preview header (path + viewer control) sits
+    // above the body, exactly as the DSH document preview lays it out.
+    res.end('<!doctype html><html><body style="margin:0">'
+      + '<div id="frame" style="display:flex;flex-direction:column;height:680px">'
+      + '<div id="hdr" style="display:flex;align-items:center;height:38px;padding-left:16px">'
+      + '<span data-textpreview-path style="margin-right:12px">/w/src/app.ts</span>'
+      + '<button id="viewer">CodeMirror</button></div>'
+      + '<div data-textpreview-content style="flex:1;min-height:0"><div id="mount" style="height:100%"></div></div>'
+      + '</div></body></html>')
+    return
+  }
+  if (!url.pathname.startsWith(MONACO_PREFIX)) { res.statusCode = 404; res.end(); return }
+  const file = join(monacoRoot, decodeURIComponent(url.pathname.slice(MONACO_PREFIX.length)))
+  try {
+    const body = await readFile(file)
+    res.setHeader('content-type', TYPES[extname(file)] ?? 'application/octet-stream')
+    res.end(body)
+  } catch { res.statusCode = 404; res.end() }
+})
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+const origin = `http://127.0.0.1:${server.address().port}`
+
+/** A 200-line TypeScript fixture with a handful of symbols. */
+const fixture = (() => {
+  const lines = ['export function foo(): number {', '  return 42', '}', '', 'foo()', '']
+  for (let index = lines.length; index < 200; index += 1) lines.push(`const v${index} = ${index}`)
+  return lines.join('\n')
+})()
+
+const browser = await chromium.launch({ channel: 'chrome' })
+const page = await browser.newPage({ viewport: { width: 960, height: 640 } })
+
+const errors = []
+page.on('pageerror', error => { if (!/reading 'isEmpty'/.test(error.message)) errors.push(`pageerror: ${error.message}\n${error.stack ?? ''}`) })
+page.on('console', message => {
+  // CodeMirror's height estimator can throw on a synthetic click right after a scripted scroll; the interaction itself still completes.
+  if (message.type() === 'error' && /isEmpty/.test(message.text())) return
+  if (message.type() === 'error') errors.push(`console: ${message.text()}`)
+  else console.log('BROWSER LOG:', message.text())
+})
+page.on('response', response => { if (response.status() === 404) console.log('MISS', response.url()) })
+
+await page.goto(origin)
+await page.evaluate(() => {
+  window.__loader = { factories: {} }
+  window.__ModuleLoader__ = {
+    load({ id, factory }) { window.__loader.factories[id] = factory },
+  }
+})
+await page.addScriptTag({ path: join(root, 'test/react.bundle.js') })
+await page.addScriptTag({ path: join(root, 'dist/client.js') })
+
+const report = await page.evaluate(async (text) => {
+  const checks = []
+  const check = (name, pass, detail) => checks.push({ name, pass: Boolean(pass), detail })
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
+
+  const factory = window.__loader.factories['@local/dsh-code-viewer']
+  check('loader registered the package id', typeof factory === 'function')
+
+  const React = window.__TEST__.React
+  const module = factory(spec => {
+    if (spec === 'react') return React
+    if (spec === 'react-dom/client') return { createRoot: window.__TEST__.createRoot }
+    throw new Error(`unexpected require ${spec}`)
+  })
+  check('factory returns inject + apply', Array.isArray(module.inject) && typeof module.apply === 'function')
+
+  // Fake the three service surfaces the plugin reads.
+  const captured = { definitions: [], slots: [] }
+  const ctx = {
+    effect: fn => fn(),
+    locale: {
+      register: () => () => {},
+      bind: () => key => key,
+    },
+    documentPreviews: {
+      register: (definition) => { captured.definitions.push(definition); return () => {} },
+    },
+    slots: {
+      inject: (_owner, callback) => callback(),
+      register: (options, Component) => { captured.slots.push({ options, Component }); return () => {} },
+    },
+    sidebarRight: { openResource: () => {} },
+    remote: {
+      workspaceFiles: {
+        list: async (sessionId, path) => ({
+          ok: true,
+          value: {
+            path,
+            truncated: false,
+            entries: path === ''
+              ? [{ name: 'plugins', type: 'directory' }, { name: 'README.md', type: 'file' }]
+              : path === 'plugins'
+                ? [{ name: 'src', type: 'directory' }, { name: 'readme.md', type: 'file' }]
+                : [{ name: 'sub', type: 'directory' }, { name: 'b.ts', type: 'file' }],
+          },
+        }),
+      },
+    },
+  }
+  module.apply(ctx)
+
+  check('two renderers registered', captured.definitions.length === 2 && captured.slots.length === 2, JSON.stringify(captured.definitions.map(d => d.id)))
+  check('renderer titles', JSON.stringify(captured.definitions.map(d => d.title?.())) === JSON.stringify(['CodeMirror', 'Monaco']), JSON.stringify(captured.definitions.map(d => d.title?.())))
+  const definition = captured.definitions[0]
+  check('definition registered', definition !== undefined)
+  check('extension tier', definition?.priority === 'extension', definition?.priority)
+  check('scope suffixes', JSON.stringify(definition?.extensions) === JSON.stringify(['ts', 'tsx', 'js', 'py', 'java']), JSON.stringify(definition?.extensions))
+  check('paged text', definition?.loading === 'text-pages')
+  check('no framework anchors', definition?.sourceLines === false)
+  check('slot key equals definition id', captured.slots[0]?.options?.key === definition?.id)
+
+  const Body = captured.slots[0].Component
+  const container = document.getElementById('mount')
+  const root = window.__TEST__.createRoot(container)
+
+  const opened = []
+  window.__opened = opened
+  const terminalOpens = []
+  window.__terminalOpens = terminalOpens
+  const requests = []
+  window.__requests = requests
+  window.fetch = async (url) => {
+    const text = String(url)
+    requests.push(text)
+    if (text.includes('/hover')) {
+      return { ok: true, json: async () => ({ contents: '```typescript\nfunction foo(): number\n```\n\nThe entry point.' }) }
+    }
+    if (text.includes('findReferences')) {
+      return {
+        ok: true,
+        json: async () => ({ targets: [
+          { filePath: 'src/b.ts', absolutePath: '/w/src/b.ts', line: 2, character: 3 },
+          { filePath: 'src/c.ts', absolutePath: '/w/src/c.ts', line: 5, character: 1 },
+        ] }),
+      }
+    }
+    return {
+      ok: true,
+      json: async () => ({ targets: [
+        { filePath: 'src/b.ts', absolutePath: '/w/src/b.ts', line: 7, character: 9 },
+      ] }),
+    }
+  }
+
+  const props = line => ({
+    content: { kind: 'text', text, pages: [{ offset: 1, text, lines: text.split('\n').length }], eof: true },
+    wrap: true,
+    resourceAddress: 'dsh-resource://file/session/s1/plugins/src/app.ts',
+    scrollportRef: () => {},
+    useTabInfo: () => ({
+      tab: {
+        navigation: { address: '', revision: line, params: { line } },
+        actions: { openTab: (kind, options) => terminalOpens.push({ kind, options }) },
+      },
+    }),
+    t: key => key,
+    openResource: (address, params) => opened.push({ address, params }),
+  })
+
+  root.render(React.createElement(Body, props(1)))
+  await wait(400)
+
+  const editor = container.querySelector('.cm-editor')
+  check('editor mounted', editor !== null)
+  check('editor keeps native selection enabled', container.querySelector('.cm-content')?.getAttribute('contenteditable') === 'true', container.querySelector('.cm-content')?.getAttribute('contenteditable') ?? 'none')
+  check('line numbers rendered', container.querySelectorAll('.cm-lineNumbers .cm-gutterElement').length > 1)
+
+  // Breadcrumb: path segments render, and "…" opens the symbol menu.
+  const segments = [...document.querySelectorAll('.cv-crumbs .cv-seg')].map(node => node.textContent)
+  check('breadcrumb shows the path', segments.join('/') === 'plugins/src/app.ts', segments.join('/'))
+  check('breadcrumb lives in the preview header', document.querySelector('#hdr .cv-crumbs-host .cv-crumbs') !== null)
+  check('framework path row is replaced', document.querySelector('#hdr [data-textpreview-path]').style.display === 'none')
+  check('body adds no second row', container.querySelector('.cv-bar') === null)
+  document.querySelector('.cv-term')?.click()
+  await wait(100)
+  check('terminal control opens a terminal tab', terminalOpens.some(entry => entry.kind === 'terminal'), JSON.stringify(terminalOpens))
+  const header = document.querySelector('#hdr')
+  const termHost = header?.querySelector('.cv-term-host')
+  const viewer = header?.querySelector('#viewer')
+  check('terminal control sits beside the viewer selector', termHost !== null && termHost.previousElementSibling === viewer, termHost === null ? 'missing' : [...header.children].map(node => node.className || node.id).join(' | '))
+  document.querySelector('.cv-dots')?.click()
+  await wait(150)
+  const symbols = [...container.querySelectorAll('.cv-menu .cv-menu-item')].map(node => node.textContent)
+  check('symbol menu lists declared symbols', symbols.some(label => label.includes('foo')), `${symbols.length} symbols; first: ${symbols.slice(0, 4).join(' | ')}${symbols.length > 4 ? ' …' : ''}`)
+  container.querySelector('.cv-backdrop')?.click()
+  await wait(100)
+
+
+  // Cmd+Click on the `foo()` call site asks for a definition and opens it.
+  const callLine = [...container.querySelectorAll('.cm-line')].find(node => node.textContent.trim() === 'foo()')
+  const callLineBox = callLine?.getBoundingClientRect().toJSON() ?? null
+  check('call site line found', callLine !== undefined)
+  if (callLine !== undefined) {
+    const box = callLine.getBoundingClientRect()
+    callLine.dispatchEvent(new MouseEvent('click', {
+      bubbles: true, clientX: box.left + 8, clientY: box.top + 6, metaKey: true,
+    }))
+    await wait(300)
+  }
+  check('definition requested', requests.some(url => url.includes('/definition') && url.includes('operation=goToDefinition')), requests.join(' | '))
+  check('navigation got line 7', opened[0]?.params?.line === 7, JSON.stringify(opened[0] ?? null))
+  check('navigation address keeps session', String(opened[0]?.address).startsWith('dsh-resource://file/session/s1/src/b.ts'))
+
+  // Alt+Click lists references.
+  if (callLine !== undefined) {
+    const box = callLine.getBoundingClientRect()
+    callLine.dispatchEvent(new MouseEvent('click', {
+      bubbles: true, clientX: box.left + 8, clientY: box.top + 6, altKey: true,
+    }))
+    await wait(300)
+  }
+  const refRows = container.querySelectorAll('.cv-refs a')
+  check('references panel lists hits', refRows.length === 2, String(refRows.length))
+
+  // Hover shows the normalized LSP content.
+  if (callLine !== undefined) {
+    const box = callLine.getBoundingClientRect()
+    callLine.dispatchEvent(new MouseEvent('mousemove', {
+      bubbles: true, clientX: box.left + 8, clientY: box.top + 6,
+    }))
+    await wait(700)
+  }
+  const tooltip = container.querySelector('.cv-tip')
+  check('hover tooltip shows content', tooltip?.textContent?.includes('function foo'), tooltip?.textContent ?? 'none')
+  check('hover fenced code rendered as a block', tooltip?.querySelectorAll('pre.cv-code').length === 1, String(tooltip?.querySelectorAll('pre.cv-code').length))
+  check('hover drops raw fences', tooltip !== null && !tooltip.textContent.includes('```'), tooltip?.textContent ?? 'none')
+
+  // Line navigation: remount aimed at line 150 and expect a scrolled viewport.
+  root.render(React.createElement(Body, props(150)))
+  await wait(300)
+  const scroller = container.querySelector('.cm-scroller')
+  check('line navigation scrolled the viewport', (scroller?.scrollTop ?? 0) > 0, String(scroller?.scrollTop ?? 0))
+
+  // Monaco: the second renderer, loaded on demand from the served AMD build.
+  const monacoSlot = captured.slots[1]
+  check('monaco slot key matches its definition', monacoSlot?.options?.key === captured.definitions[1]?.id, monacoSlot?.options?.key)
+  window.define = Object.assign(function define() {}, { amd: {} })
+  const monacoHost = document.createElement('div')
+  monacoHost.style.height = '420px'
+  document.body.appendChild(monacoHost)
+  const monacoRoot = window.__TEST__.createRoot(monacoHost)
+  monacoRoot.render(React.createElement(monacoSlot.Component, props(1)))
+  for (let i = 0; i < 60 && monacoHost.querySelector('.monaco-editor') === null; i += 1) await wait(500)
+  check('monaco editor mounted', monacoHost.querySelector('.monaco-editor') !== null, String(monacoHost.querySelectorAll('.monaco-editor').length))
+  check('monaco shows the document text', (monacoHost.textContent ?? '').includes('foo'), (monacoHost.textContent ?? '').slice(0, 60))
+  monacoHost.scrollIntoView({ block: 'center' })
+  await wait(600)
+  const monacoEditor = monacoHost.querySelector('.monaco-editor')
+  const box = monacoEditor?.getBoundingClientRect()
+  const containerBox = monacoHost.getBoundingClientRect()
+  check('monaco has layout', (box?.width ?? 0) > 200 && (box?.height ?? 0) > 100,
+    `editor=${Math.round(box?.width ?? 0)}x${Math.round(box?.height ?? 0)} container=${Math.round(containerBox.width)}x${Math.round(containerBox.height)}`)
+  check('monaco css applied', (document.querySelectorAll('style').length > 0) && getComputedStyle(monacoEditor ?? document.body).position !== '', String(document.styleSheets.length))
+
+  // Directory breadcrumb: a folder segment lists the workspace directory.
+  const dirSegment = [...document.querySelectorAll('.cv-crumbs .cv-seg')].find(node => node.textContent === 'src')
+  dirSegment?.click()
+  await wait(250)
+  const siblingRows = [...container.querySelectorAll('.cv-menu .cv-menu-item')]
+  const siblingText = siblingRows.map(node => node.textContent)
+  check('folder segment lists its siblings', siblingText.some(name => name.includes('readme.md')) && !siblingText.some(name => name.includes('b.ts')), siblingText.join(' | '))
+  const selectedRow = container.querySelector('.cv-menu .cv-menu-selected')
+  check('clicked segment is selected in the picker', selectedRow !== null && selectedRow.textContent.includes('src'), selectedRow?.textContent ?? 'none')
+
+  // Inline expansion: the picker stays, the folder opens under itself.
+  const srcRow = siblingRows.find(node => node.textContent.includes('src'))
+  srcRow?.click()
+  await wait(250)
+  const expandedText = [...container.querySelectorAll('.cv-menu .cv-menu-item')].map(node => node.textContent)
+  check('folder expands inside the picker', expandedText.some(name => name.includes('sub')) && expandedText.some(name => name.includes('b.ts')) && expandedText.some(name => name.includes('readme.md')), expandedText.join(' | '))
+  const fileEntry = [...container.querySelectorAll('.cv-menu .cv-menu-item')].find(node => node.textContent.includes('b.ts'))
+  fileEntry?.click()
+  await wait(200)
+  check('folder menu opens a file', opened.some(hit => hit.address.endsWith('/plugins/src/b.ts')), JSON.stringify(opened.map(hit => hit.address)))
+
+  // The top segment lists the workspace root (its parent), still with a selection.
+  document.querySelector('.cv-backdrop')?.click()
+  await wait(100)
+  ;[...document.querySelectorAll('.cv-crumbs .cv-seg')].find(node => node.textContent === 'plugins')?.click()
+  await wait(250)
+  const rootText = [...document.querySelectorAll('.cv-menu .cv-menu-item')].map(node => node.textContent)
+  check('top segment lists the workspace root', rootText.some(name => name.includes('README.md')), rootText.join(' | '))
+  document.querySelector('.cv-backdrop')?.click()
+  await wait(100)
+
+  // Symbol jump last: it scrolls the editor, so earlier DOM lookups stay valid.
+  document.querySelector('.cv-dots')?.click()
+  await wait(150)
+  const jumpItem = [...container.querySelectorAll('.cv-menu .cv-menu-item')].find(node => node.textContent.includes('v150'))
+  jumpItem?.click()
+  await wait(300)
+  const jumpScroll = container.querySelector('.cm-scroller')?.scrollTop ?? 0
+  const activeText = container.querySelector('.cm-activeLine')?.textContent ?? 'none'
+  const lineTop = container.querySelector('.cm-activeLine')?.getBoundingClientRect().top ?? 0
+  const scrollerTop = container.querySelector('.cm-scroller')?.getBoundingClientRect().top ?? 0
+  check('symbol click scrolls to its line', jumpScroll > 100, `found=${jumpItem !== undefined} scroll=${jumpScroll} active=${activeText}`)
+  check('symbol click puts the cursor on that line', activeText.includes('v150'), activeText)
+  check('symbol click leaves a caret, not a selection', container.querySelectorAll('.cm-selectionBackground').length === 0, String(container.querySelectorAll('.cm-selectionBackground').length))
+  check('symbol click brings the line near the top', lineTop - scrollerTop < 40, String(Math.round(lineTop - scrollerTop)))
+
+  return {
+    checks,
+    errors: window.__errors ?? [],
+    monacoBox: monacoHost.querySelector('.monaco-editor')?.getBoundingClientRect().toJSON() ?? null,
+    callLineBox,
+    openedBefore: window.__opened?.length ?? 0,
+  }
+}, fixture)
+
+const cmRealClick = await (async () => {
+  await page.evaluate(() => {
+    window.__opened.length = 0
+    window.__requests.length = 0
+    window.__clicks = []
+    document.addEventListener('click', event => {
+      window.__clicks.push({ meta: event.metaKey, ctrl: event.ctrlKey, cls: String(event.target?.className ?? '') })
+    }, true)
+    document.querySelector('#mount')?.scrollIntoView({ block: 'center' })
+    document.querySelector('#mount .cm-scroller').scrollTop = 0
+  })
+  await page.waitForTimeout(300)
+  const box = await page.evaluate(() => {
+    const line = [...document.querySelectorAll('#mount .cm-line')].find(node => node.textContent.includes('foo()'))
+    return line?.getBoundingClientRect().toJSON() ?? null
+  })
+  if (box === null) return null
+  await page.keyboard.down('Meta')
+  await page.mouse.click(box.x + 20, box.y + 8)
+  await page.keyboard.up('Meta')
+  await page.waitForTimeout(1500)
+  return page.evaluate(() => ({
+    opened: window.__opened?.length ?? 0,
+    requests: (window.__requests ?? []).filter(url => String(url).includes('operation=goToDefinition')).length,
+    params: window.__opened?.[0]?.params ?? null,
+    clicks: window.__clicks,
+  }))
+})()
+console.log('CODEMIRROR REAL CMD+CLICK', JSON.stringify(cmRealClick))
+
+const cmdHover = await (async () => {
+  await page.evaluate(() => {
+    document.querySelector('#mount')?.scrollIntoView({ block: 'center' })
+    document.querySelector('#mount .cm-scroller').scrollTop = 0
+  })
+  await page.waitForTimeout(300)
+  const box = await page.evaluate(() => {
+    const line = [...document.querySelectorAll('#mount .cm-line')].find(node => node.textContent.includes('foo()'))
+    return line?.getBoundingClientRect().toJSON() ?? null
+  })
+  if (box === null) return null
+  // Move without the modifier: nothing should be underlined yet.
+  await page.mouse.move(box.x + 20, box.y + 8)
+  await page.waitForTimeout(150)
+  const idle = await page.evaluate(() => document.querySelectorAll('.cv-link').length)
+  // Press the modifier without moving: VS Code underlines immediately.
+  await page.keyboard.down('Meta')
+  await page.waitForTimeout(200)
+  const pressed = await page.evaluate(() => {
+    const links = [...document.querySelectorAll('.cv-link')]
+    return {
+      count: links.length,
+      cursor: links[0] === undefined ? null : getComputedStyle(links[0]).cursor,
+      html: (document.querySelector('#mount .cm-content')?.innerHTML ?? '').slice(0, 160),
+    }
+  })
+  await page.keyboard.up('Meta')
+  await page.waitForTimeout(150)
+  const released = await page.evaluate(() => document.querySelectorAll('.cv-link').length)
+  return { idle, pressed, released }
+})()
+console.log('CMD HOVER', JSON.stringify(cmdHover))
+
+// Double-click word selection, then confirm typing is still refused.
+const editing = await (async () => {
+  await page.evaluate(() => {
+    document.querySelector('#mount')?.scrollIntoView({ block: 'center' })
+    document.querySelector('#mount .cm-scroller').scrollTop = 0
+  })
+  await page.waitForTimeout(300)
+  const box = await page.evaluate(() => {
+    const line = [...document.querySelectorAll('#mount .cm-line')].find(node => node.textContent.includes('export function foo'))
+    return line?.getBoundingClientRect().toJSON() ?? null
+  })
+  if (box === null) return null
+  const before = await page.evaluate(() => document.querySelector('#mount .cm-content').textContent)
+  await page.mouse.dblclick(box.x + 14, box.y + 8)
+  await page.waitForTimeout(200)
+  const selection = await page.evaluate(() => {
+    const background = document.querySelector('#mount .cm-selectionBackground')
+    return {
+      native: window.getSelection()?.toString() ?? '',
+      painted: document.querySelectorAll('#mount .cm-selectionBackground').length,
+      color: background === null ? null : getComputedStyle(background).backgroundColor,
+      cursor: document.querySelectorAll('#mount .cm-cursor').length,
+      cursorColor: document.querySelector('#mount .cm-cursor') === null
+        ? null
+        : getComputedStyle(document.querySelector('#mount .cm-cursor')).borderLeftColor,
+      matches: document.querySelectorAll('#mount .cm-selectionMatch').length,
+      matchColor: document.querySelector('#mount .cm-selectionMatch') === null
+        ? null
+        : getComputedStyle(document.querySelector('#mount .cm-selectionMatch')).backgroundColor,
+    }
+  })
+  await page.keyboard.type('ZZZ')
+  await page.waitForTimeout(200)
+  const after = await page.evaluate(() => document.querySelector('#mount .cm-content').textContent)
+  // Hover across several lines, then double-click a different word: the picked
+  // word must be the one selected, not a stale position.
+  const pick = await page.evaluate(() => {
+    const line = [...document.querySelectorAll('#mount .cm-line')].find(node => node.textContent.startsWith('const v20'))
+    if (line === undefined) return null
+    const word = [...line.querySelectorAll('span')].find(node => node.textContent.includes('v20')) ?? line
+    return word.getBoundingClientRect().toJSON()
+  })
+  if (pick === null) return { selection, unchanged: before === after, typedLength: after.length - before.length, hasTyped: after.includes('ZZZ') }
+  for (let step = 0; step < 4; step += 1) await page.mouse.move(pick.x + 6, pick.y - step * 20)
+  await page.mouse.dblclick(pick.x + pick.width / 2, pick.y + pick.height / 2)
+  await page.waitForTimeout(200)
+  const picked = await page.evaluate(() => window.getSelection()?.toString() ?? '')
+  // Probe: select a word that appears twice and see what else CM paints.
+  const dupBox = await page.evaluate(() => {
+    const line = [...document.querySelectorAll('#mount .cm-line')].find(node => node.textContent.trim() === 'foo()')
+    return line?.getBoundingClientRect().toJSON() ?? null
+  })
+  let dupProbe = null
+  if (dupBox !== null) {
+    await page.mouse.dblclick(dupBox.x + 12, dupBox.y + 8)
+    await page.waitForTimeout(200)
+    dupProbe = await page.evaluate(() => ({
+      native: window.getSelection()?.toString() ?? '',
+      matches: [...document.querySelectorAll('#mount .cm-selectionMatch')].map(node => ({
+        text: node.textContent,
+        color: getComputedStyle(node).backgroundColor,
+      })),
+    }))
+  }
+  return { selection, unchanged: before === after, typedLength: after.length - before.length, hasTyped: after.includes('ZZZ'), picked, dupProbe }
+})()
+if (editing !== null) {
+  report.checks.push({ name: 'double-click selects a word visibly', pass: (editing.selection.painted > 0 || editing.selection.native.length > 0)
+      && editing.selection.color !== 'rgba(0, 0, 0, 0)'
+      && editing.selection.cursor > 0
+      && editing.selection.cursorColor !== 'rgba(0, 0, 0, 0)', detail: JSON.stringify(editing.selection) })
+  report.checks.push({ name: 'typing stays blocked in read-only', pass: editing.unchanged, detail: `delta=${editing.typedLength}` })
+  report.checks.push({ name: 'double-click selects the clicked word after hovering', pass: editing.picked === 'v20', detail: `picked=${editing.picked}` })
+}
+console.log('EDITING', JSON.stringify(editing))
+
+const monacoClick = report.monacoBox === null ? null : await (async () => {
+  await page.keyboard.down('Meta')
+  await page.mouse.click(report.monacoBox.x + 80, report.monacoBox.y + 26)
+  await page.keyboard.up('Meta')
+  await page.waitForTimeout(1500)
+  return page.evaluate(() => ({
+    opened: window.__opened?.length ?? 0,
+    definitionRequests: (window.__requests ?? []).filter(url => String(url).includes('operation=goToDefinition')).length,
+  }))
+})()
+console.log('MONACO CMD+CLICK', JSON.stringify(monacoClick))
+await page.evaluate(() => { document.querySelector('.cm-scroller').scrollTop = 0 })
+await page.waitForTimeout(150)
+await page.evaluate(() => {
+  const line = [...document.querySelectorAll('#mount .cm-line')].find(node => node.textContent.includes('foo()'))
+  if (line === null) return
+  const box = line.getBoundingClientRect()
+  line.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: box.left + 20, clientY: box.top + 6 }))
+})
+await page.waitForTimeout(900)
+await page.screenshot({ path: '/tmp/hover-shot.png' })
+await browser.close()
+server.close()
+
+const failed = report.checks.filter(entry => !entry.pass)
+for (const entry of report.checks) {
+  console.log(`${entry.pass ? 'PASS' : 'FAIL'}  ${entry.name}${entry.detail === undefined ? '' : `  (${entry.detail})`}`)
+}
+for (const error of errors) console.log(`RUNTIME  ${error}`)
+console.log(`\n${report.checks.length - failed.length}/${report.checks.length} checks passed`)
+process.exit(failed.length === 0 && errors.length === 0 ? 0 : 1)

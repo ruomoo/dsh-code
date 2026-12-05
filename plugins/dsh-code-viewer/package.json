@@ -1,0 +1,52 @@
+{
+  "name": "@local/dsh-code-viewer",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Code navigation in DSH document previews: CodeMirror 6 view, jump-to-definition, hover, references, outline",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./dist/client.js"
+  },
+  "files": [
+    "index.js",
+    "dist/client.js",
+    "cordis.patch.yml"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node test/build-harness.mjs && node test/harness.mjs"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": false,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-sidebar-documentpreview",
+        "@deepseek-ai/dsh-client-ui-sidebar-right",
+        "@deepseek-ai/dsh-client-locale"
+      ]
+    }
+  },
+  "devDependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-java": "^6.0.2",
+    "@codemirror/lang-javascript": "^6.2.5",
+    "@codemirror/lang-python": "^6.2.1",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/search": "^6.7.3",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.2",
+    "@lezer/highlight": "^1.2.5",
+    "esbuild": "^0.28.2",
+    "playwright": "^1.65.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "dependencies": {
+    "monaco-editor": "^0.58.0"
+  }
+}

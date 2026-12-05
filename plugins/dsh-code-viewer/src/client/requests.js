@@ -1,0 +1,116 @@
+/**
+ * Host requests and resource addresses.
+ *
+ * One place owns the wire vocabulary: route paths, query encoding, the
+ * `dsh-resource://` address grammar, and workspace directory listing. UI code
+ * never builds a URL or parses an address.
+ */
+
+/** Server routes this client calls. */
+export const ROUTES = {
+  definition: '/plugin/code-viewer/definition',
+  hover: '/plugin/code-viewer/hover',
+}
+
+/**
+ * Split a document resource address into its session and file path.
+ * Accepts `dsh-resource://file/session/<sessionId>/<path>` where `<path>` may
+ * keep a leading slash for absolute targets.
+ * @param {string} address - the resource address.
+ * @returns {{ sessionId: string, path: string } | null} the parts, or null when the address is not a session file.
+ */
+export function parseAddress(address) {
+  const prefix = 'dsh-resource://file/session/'
+  if (!address.startsWith(prefix)) return null
+  // Query and fragment are not part of the address content.
+  const rest = address.slice(prefix.length).split(/[?#]/)[0]
+  const slash = rest.indexOf('/')
+  if (slash <= 0) return null
+  try {
+    const sessionId = decodeURIComponent(rest.slice(0, slash))
+    const raw = rest.slice(slash + 1)
+    if (raw.length === 0) return null
+    // A workspace-relative path arrives bare; an absolute one keeps its leading
+    // slash, which shows up as an empty first segment.
+    const path = raw.split('/').map(decodeURIComponent).join('/')
+    return { sessionId, path }
+  } catch {
+    // A malformed escape has no address; the body still renders plain content.
+    return null
+  }
+}
+
+/**
+ * Build a session file address for a target path.
+ * @param {string} sessionId - the owning session.
+ * @param {string} path - workspace-relative or absolute path.
+ * @returns {string} the address the preview opens.
+ */
+export function fileAddress(sessionId, path) {
+  const encodedPath = path.split('/').map(encodeURIComponent).join('/')
+  return `dsh-resource://file/session/${encodeURIComponent(sessionId)}/${encodedPath}`
+}
+
+/**
+ * Call one host route.
+ * @param {string} route - the route path.
+ * @param {Record<string, string | number>} params - query parameters.
+ * @returns {Promise<object>} the decoded JSON body.
+ */
+async function queryHost(route, params) {
+  const search = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) search.set(key, String(value))
+  const response = await fetch(`${route}?${search}`)
+  const body = await response.json().catch(() => ({}))
+  if (!response.ok) throw new Error(body.message ?? `request failed (${response.status})`)
+  return body
+}
+
+/**
+ * List one workspace directory through the Client Remote.
+ * @param {object} ctx - client context with `remote.workspaceFiles`.
+ * @param {string} sessionId - session that owns the workspace.
+ * @param {string} path - workspace-relative directory path ('' for the root).
+ * @returns {Promise<Array<{ name: string, type: string }>>} entries, directories first.
+ */
+export async function listDirectory(ctx, sessionId, path) {
+  const result = await ctx.remote.workspaceFiles.list(sessionId, path)
+  if (result?.ok !== true) throw new Error(result?.failure?.message ?? 'cannot list this directory')
+  return [...result.value.entries].sort((left, right) => {
+    const leftDir = left.type === 'directory' ? 0 : 1
+    const rightDir = right.type === 'directory' ? 0 : 1
+    return leftDir - rightDir || left.name.localeCompare(right.name)
+  })
+}
+
+/**
+ * Ask the host for one navigation result at a cursor.
+ * @param {object} target - parsed session/file address.
+ * @param {object} cursor - 1-based line and character.
+ * @param {string} [operation] - defaults to goToDefinition on the host.
+ * @returns {Promise<{ targets: Array<object> }>} the host answer.
+ */
+export function navigate(target, cursor, operation) {
+  return queryHost(ROUTES.definition, {
+    sessionId: target.sessionId,
+    filePath: target.path,
+    line: cursor.line,
+    character: cursor.character,
+    ...operation === undefined ? {} : { operation },
+  })
+}
+
+/**
+ * Ask the host for the hover payload at a cursor.
+ * @param {object} target - parsed session/file address.
+ * @param {object} cursor - 1-based line and character.
+ * @returns {Promise<{ contents: string | null }>} the host answer.
+ */
+export function hoverAt(target, cursor) {
+  return queryHost(ROUTES.hover, {
+    sessionId: target.sessionId,
+    filePath: target.path,
+    line: cursor.line,
+    character: cursor.character,
+  })
+}

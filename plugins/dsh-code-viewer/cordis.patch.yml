@@ -1,0 +1,5 @@
+# Inserts the code-viewer host plugin into the composition. The plugin needs the
+# profile's lsp server (ctx.lsp) — installed separately in the profile patch.
+- insert:
+    - id: code-viewer
+      name: "@local/dsh-code-viewer"

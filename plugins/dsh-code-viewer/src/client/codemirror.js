@@ -1,0 +1,272 @@
+/**
+ * CodeMirror 6 read-only view for document previews.
+ *
+ * Rendering only: navigation (definition, references, hover) is requested by the
+ * host component through the callbacks this module accepts, so the editor stays
+ * independent of DSH services. Language support is chosen by file suffix; a
+ * suffix without a language package still renders and folds by indentation.
+ */
+import { Compartment, EditorState, Prec, StateEffect, StateField } from '@codemirror/state'
+import {
+  Decoration, EditorView, drawSelection, highlightActiveLine, keymap, lineNumbers,
+} from '@codemirror/view'
+import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
+import {
+  HighlightStyle, bracketMatching, codeFolding, foldGutter, foldKeymap,
+  indentOnInput, syntaxHighlighting,
+} from '@codemirror/language'
+import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search'
+import { javascript } from '@codemirror/lang-javascript'
+import { python } from '@codemirror/lang-python'
+import { java } from '@codemirror/lang-java'
+import { tags } from '@lezer/highlight'
+
+/** Syntax palette; the CSS custom properties switch with the host theme. */
+const highlight = HighlightStyle.define([
+  { tag: tags.keyword, color: 'var(--cv-keyword)' },
+  { tag: [tags.controlKeyword, tags.moduleKeyword], color: 'var(--cv-keyword)' },
+  { tag: [tags.name, tags.deleted, tags.character, tags.propertyName, tags.macroName], color: 'var(--cv-name)' },
+  { tag: [tags.function(tags.variableName), tags.labelName], color: 'var(--cv-function)' },
+  { tag: [tags.color, tags.constant(tags.name), tags.standard(tags.name)], color: 'var(--cv-constant)' },
+  { tag: [tags.definition(tags.name), tags.separator], color: 'var(--cv-name)' },
+  { tag: [tags.typeName, tags.className, tags.number, tags.changed, tags.annotation, tags.modifier, tags.self, tags.namespace], color: 'var(--cv-type)' },
+  { tag: [tags.operator, tags.operatorKeyword, tags.url, tags.escape, tags.regexp, tags.link], color: 'var(--cv-operator)' },
+  { tag: [tags.meta, tags.comment], color: 'var(--cv-comment)', fontStyle: 'italic' },
+  { tag: tags.strong, fontWeight: 'bold' },
+  { tag: tags.emphasis, fontStyle: 'italic' },
+  { tag: tags.strikethrough, textDecoration: 'line-through' },
+  { tag: tags.link, color: 'var(--cv-link)', textDecoration: 'underline' },
+  { tag: [tags.atom, tags.bool, tags.special(tags.variableName)], color: 'var(--cv-constant)' },
+  { tag: [tags.processingInstruction, tags.string, tags.inserted], color: 'var(--cv-string)' },
+  { tag: tags.invalid, color: 'var(--cv-invalid)' },
+])
+
+/** Suffix → language support factory; an unknown suffix renders without one. */
+const LANGUAGES = {
+  ts: () => javascript({ typescript: true, jsx: false }),
+  tsx: () => javascript({ typescript: true, jsx: true }),
+  js: () => javascript({ jsx: true }),
+  jsx: () => javascript({ jsx: true }),
+  mjs: () => javascript(),
+  cjs: () => javascript(),
+  py: () => python(),
+  java: () => java(),
+}
+
+/** The view theme; colors are host tokens so theme switches need no reload. */
+const theme = EditorView.theme({
+  '&': {
+    height: '100%',
+    fontSize: '12.5px',
+    backgroundColor: 'var(--dsw-alias-bg-document-preview)',
+    color: 'var(--dsw-alias-label-document-preview)',
+  },
+  '.cm-scroller': {
+    fontFamily: 'var(--dsh-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace)',
+    lineHeight: '1.55',
+    overflow: 'auto',
+  },
+  '.cm-content': { padding: '8px 0 40vh' },
+  // A read-only editor still shows the caret and a selection; both must be
+  // visible without relying on host tokens that may be absent.
+  '.cm-cursor, .cm-dropCursor': {
+    borderLeftColor: 'var(--dsw-alias-label-document-preview, #cccccc) !important',
+    borderLeftWidth: '2px',
+  },
+  '.cm-line': { padding: '0 12px' },
+  '.cm-gutters': {
+    backgroundColor: 'transparent',
+    color: 'var(--dsw-alias-label-tertiary)',
+    border: 'none',
+  },
+  '.cm-activeLineGutter': { backgroundColor: 'transparent' },
+  '.cm-activeLine': { backgroundColor: 'var(--dsw-alias-bg-layer-2)' },
+  '&.cm-focused': { outline: 'none' },
+  '.cm-selectionBackground': { backgroundColor: 'rgba(64, 120, 242, 0.4) !important' },
+  '::selection': { backgroundColor: 'rgba(64, 120, 242, 0.4)' },
+  '.cm-foldGutter span': { cursor: 'pointer', opacity: '0.7' },
+  '.cm-searchMatch': { backgroundColor: 'var(--dsw-alias-bg-multi-select)' },
+  '.cm-searchMatch.cm-searchMatch-selected': { backgroundColor: 'var(--dsw-alias-bg-multi-select)' },
+}, { dark: false })
+
+/**
+ * Resolve the language support for a file suffix.
+ * @param {string} suffix - lowercase suffix without a dot.
+ * @returns {object | undefined} the CodeMirror language support, when known.
+ */
+export function languageFor(suffix) {
+  return LANGUAGES[suffix]?.()
+}
+
+/**
+ * Create one read-only editor.
+ * @param {object} options - initial text, wrap preference, language support, and gesture callbacks.
+ * @returns {{ view: EditorView, appendText: Function, setWrap: Function, scrollToLine: Function, destroy: Function }}
+ */
+/** Replace the underline target around the pointer. */
+const setHoverLink = StateEffect.define()
+
+/** Marked range rendered as the Cmd-hover link. */
+const hoverLinkField = StateField.define({
+  create: () => Decoration.none,
+  update(value, transaction) {
+    for (const effect of transaction.effects) {
+      if (effect.is(setHoverLink)) return effect.value
+    }
+    if (transaction.docChanged) return Decoration.none
+    return value.map(transaction.changes)
+  },
+  provide: field => EditorView.decorations.from(field),
+})
+
+export function createEditor({ text, wrap, language, onClick, onHover, onSelection }) {
+  /** Last pointer position inside the editor, used when a modifier is pressed without moving. */
+  let pointer = null
+  const wrapCompartment = new Compartment()
+  const languageCompartment = new Compartment()
+  const extensions = [
+    lineNumbers(),
+    foldGutter(),
+    codeFolding(),
+    drawSelection(),
+    highlightActiveLine(),
+    highlightSelectionMatches(),
+    search({ top: true }),
+    bracketMatching(),
+    indentOnInput(),
+    history(),
+    syntaxHighlighting(highlight),
+    Prec.high(keymap.of([...defaultKeymap, ...searchKeymap, ...foldKeymap, ...historyKeymap])),
+    // Read-only content still needs native selection: `editable: false` would
+    // disable double-click word selection and drag-select.
+    EditorState.readOnly.of(true),
+    languageCompartment.of(language ?? []),
+    wrapCompartment.of(wrap ? EditorView.lineWrapping : []),
+    theme,
+    EditorView.updateListener.of((update) => {
+      if (!update.selectionSet && !update.docChanged) return
+      onSelection?.(update.state.selection.main.head)
+    }),
+    hoverLinkField,
+    EditorView.domEventHandlers({
+      click(event, view) {
+        const position = view.posAtCoords({ x: event.clientX, y: event.clientY })
+        if (position < 0) return false
+        const line = view.state.doc.lineAt(position)
+        const cursor = { line: line.number, character: position - line.from + 1 }
+        if (event.metaKey || event.ctrlKey) {
+          event.preventDefault()
+          onClick?.(cursor, 'definition', event)
+          return true
+        }
+        if (event.altKey) {
+          event.preventDefault()
+          onClick?.(cursor, 'references', event)
+          return true
+        }
+        return false
+      },
+      mousemove(event, view) {
+        pointer = { x: event.clientX, y: event.clientY }
+        const position = view.posAtCoords(pointer)
+        if (position < 0) return false
+        // Cmd/Ctrl hover: VS Code underlines the symbol and shows a link cursor.
+        if (event.metaKey || event.ctrlKey) {
+          applyLink(view.state.wordAt(position))
+          return false
+        }
+        applyLink(null)
+        if (onHover === undefined) return false
+        const line = view.state.doc.lineAt(position)
+        onHover({ line: line.number, character: position - line.from + 1 }, event)
+        return false
+      },
+      mouseleave() {
+        pointer = null
+        applyLink(null)
+        return false
+      },
+    }),
+  ]
+
+  // No detached parent: the shell mounts `view.dom` into the preview, and a
+  // detached first measurement leaves the height oracle unmeasured (later
+  // dispatches then throw on `isEmpty`).
+  const view = new EditorView({
+    state: EditorState.create({ doc: text, extensions }),
+  })
+
+  /**
+   * Underline target currently painted. Dispatching on every mousemove would
+   * restart a transaction between mousedown and dblclick, which resets the DOM
+   * selection to the editor state and breaks word selection, so only a change
+   * of target reaches the view.
+   */
+  let linkKey = 'none'
+  /** @param {{from: number, to: number} | null} word - the word to underline. */
+  const applyLink = (word) => {
+    const key = word === null ? 'none' : `${word.from}:${word.to}`
+    if (key === linkKey) return
+    linkKey = key
+    view.dispatch({
+      effects: setHoverLink.of(word === null
+        ? Decoration.none
+        : Decoration.set([Decoration.mark({ class: 'cv-link' }).range(word.from, word.to)])),
+    })
+  }
+  // Releasing Cmd clears the underline even if the pointer stays still.
+  const clearLink = () => applyLink(null)
+  /** Underline the word under the pointer right now. */
+  const showLinkAtPointer = () => {
+    if (pointer === null) return
+    const position = view.posAtCoords(pointer)
+    if (position < 0) return
+    applyLink(view.state.wordAt(position))
+  }
+  /** Pressing the modifier must react before the pointer moves again. */
+  const onModifierDown = (event) => {
+    if (event.key === 'Meta' || event.key === 'Control' || event.metaKey || event.ctrlKey) showLinkAtPointer()
+  }
+  window.addEventListener('keydown', onModifierDown)
+  window.addEventListener('keyup', clearLink)
+
+  let rendered = text.length
+  return {
+    view,
+    /** Append only the part of the accumulated text the view has not shown yet. */
+    appendText(accumulated) {
+      if (accumulated.length <= rendered) return
+      const added = accumulated.slice(rendered)
+      rendered = accumulated.length
+      view.dispatch({ changes: { from: view.state.doc.length, insert: added } })
+    },
+    /** Apply the wrap preference without rebuilding the view. */
+    setWrap(next) {
+      view.dispatch({ effects: wrapCompartment.reconfigure(next ? EditorView.lineWrapping : []) })
+    },
+    /** Replace language support, e.g. when a view is reused for a new file. */
+    setLanguage(next) {
+      view.dispatch({ effects: languageCompartment.reconfigure(next ?? []) })
+    },
+    /**
+     * Put the caret on a 1-based line/column and bring that line near the top.
+     * @param {number} line - target line.
+     * @param {number} [column] - 1-based column, e.g. the symbol's name.
+     */
+    scrollToLine(line, column = 1) {
+      const clamped = Math.min(Math.max(1, line), view.state.doc.lines)
+      const target = view.state.doc.line(clamped)
+      const at = Math.min(target.from + Math.max(0, column - 1), target.to)
+      view.dispatch({
+        effects: EditorView.scrollIntoView(at, { y: 'start', yMargin: 8 }),
+        selection: { anchor: at },
+      })
+      view.focus()
+    },
+    destroy() {
+      window.removeEventListener('keydown', onModifierDown)
+      window.removeEventListener('keyup', clearLink)
+      view.destroy()
+    },
+  }
+}
