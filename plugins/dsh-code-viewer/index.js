@@ -42,7 +42,11 @@ const PREFIX = '/plugin/code-viewer'
 const NAVIGATION_OPERATIONS = new Set(['goToDefinition', 'findReferences', 'goToImplementation'])
 
 /** Query-parameter names accepted by the definition / git routes. */
-const PARAMS = ['sessionId', 'filePath', 'line', 'character', 'operation']
+const PARAMS = [
+  'sessionId', 'filePath', 'line', 'character', 'operation',
+  // Commit requests carry their intent, target paths, and client version here.
+  'mode', 'message', 'files', 'branch', 'push', 'client',
+]
 
 /**
  * Map one porcelain XY pair to a single badge class for the tree.
@@ -521,6 +525,11 @@ async function commitOf(ctx, params, signal) {
       throw new BadRequest('parameter "files" must be a JSON array of paths')
     }
     if (files.length === 0) throw new BadRequest('no files were selected to commit')
+  }
+  // A stale page (loaded before a client update) would send an incomplete request
+  // and commit the whole work tree, so refuse it instead of guessing.
+  if ((params.get('client') ?? '') !== 'v2') {
+    return { ok: false, steps: [], message: '插件前端版本过旧，请刷新页面（Cmd+Shift+R）后重试' }
   }
   const { workspaceRoot } = await workspaceOf(ctx, sessionId, signal)
   const steps = []

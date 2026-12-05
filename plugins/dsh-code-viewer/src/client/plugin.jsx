@@ -466,7 +466,7 @@ export function createPlugin(React, ReactDOM, primitives) {
     // skip this whole apply and wipe CodeMirror/Monaco from the dropdown.
     inject: ['documentPreviews', 'slots', 'locale', 'sidebarRight', 'sidebarRightTabs'],
     apply(ctx) {
-      console.info('[dsh-code-viewer] apply start')
+      console.info('[dsh-code-viewer] apply start (bundle v2, commit uses mode+client)')
       ctx.effect(() => ctx.locale.register(NS, { en, zh }), 'code-viewer: dictionaries')
 
       const style = document.createElement('style')
