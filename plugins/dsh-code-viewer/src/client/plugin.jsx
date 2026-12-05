@@ -23,6 +23,7 @@ import { createEditor } from './codemirror.js'
 import { breadcrumbOf, outlineOf } from './outline.js'
 import { createMonacoEngine } from './monaco.js'
 import { createCodeView } from './body.jsx'
+import { registerFiles } from './files/register.js'
 
 /** Chrome, editor frame, breadcrumb, menus, hover tip, references. */
 const CSS = `
@@ -165,6 +166,12 @@ const en = {
   loading: 'Loading…',
   emptyDirectory: 'Empty folder',
   hoverFailed: 'Hover unavailable',
+  searchFiles: 'Search files',
+  reload: 'Reload',
+  showHidden: 'Show hidden files',
+  hideHidden: 'Hide hidden files',
+  gitManaged: 'Git status on changed files',
+  noSession: 'No session workspace',
 }
 
 const zh = {
@@ -178,6 +185,12 @@ const zh = {
   loading: '加载中…',
   emptyDirectory: '空目录',
   hoverFailed: '悬停不可用',
+  searchFiles: '搜索文件',
+  reload: '刷新',
+  showHidden: '显示隐藏文件',
+  hideHidden: '隐藏隐藏文件',
+  gitManaged: '已变更文件显示 Git 状态',
+  noSession: '当前没有会话工作区',
 }
 
 /** Implementation id of the default CodeMirror renderer; also its slot key. */
@@ -227,8 +240,11 @@ export function createPlugin(React, ReactDOM) {
   installReact(React, ReactDOM)
 
   return {
-    inject: ['documentPreviews', 'slots', 'locale', 'sidebarRight', 'remote', 'remote.workspaceFiles'],
+    // Editors only. Never hard-require `remote` — a remotes timing gap used to
+    // skip this whole apply and wipe CodeMirror/Monaco from the dropdown.
+    inject: ['documentPreviews', 'slots', 'locale', 'sidebarRight'],
     apply(ctx) {
+      console.info('[dsh-code-viewer] apply start')
       ctx.effect(() => ctx.locale.register(NS, { en, zh }), 'code-viewer: dictionaries')
 
       const style = document.createElement('style')
@@ -243,6 +259,7 @@ export function createPlugin(React, ReactDOM) {
       document.head.appendChild(theme)
       ctx.effect(() => () => theme.remove(), 'code-viewer: theme')
 
+      // Document renderers first — never let the files tree block the editor.
       for (const renderer of RENDERERS) {
         ctx.effect(() => ctx.documentPreviews.register({
           id: renderer.id,
@@ -254,18 +271,23 @@ export function createPlugin(React, ReactDOM) {
           sourceLines: false,
         }), `code-viewer: ${renderer.label} definition`)
 
+        // Match host document bodies: no custom slot inject. Navigation uses
+        // ctx.sidebarRight from the createCodeView closure (see body.jsx).
         ctx.effect(() => ctx.slots.inject('sidebar.right.tab.document', () => ctx.slots.register({
           name: 'sidebar.right.tab.document',
           key: renderer.id,
           locale: NS,
-          inject: () => ({
-            openResource: (address, params) => ctx.sidebarRight.openResource(address, {
-              params,
-              destination: 'sidebar',
-              revealIfOpened: true,
-            }),
-          }),
         }, createCodeView(renderer.create, ctx, RENDERERS.map(item => item.label)))), `code-viewer: ${renderer.label} body`)
+      }
+      console.info('[dsh-code-viewer] registered', RENDERERS.map(item => item.label).join(', '))
+
+      // Host `sidebar.files.navigator` is a single-seat factory — a second
+      // registerFactory throws. Styles hide that host tree beside our body;
+      // the custom tree is rendered inside createCodeView (see body.jsx).
+      try {
+        registerFiles(ctx)
+      } catch (error) {
+        console.warn('[dsh-code-viewer] files styles failed', error)
       }
     },
   }

@@ -1,0 +1,99 @@
+/**
+ * Files-tree styles, host-navigator suppression, and Remote acquisition.
+ *
+ * Slot factories are single-seat: `sidebar.files.navigator` already belongs to
+ * the host, and a second `registerFactory` throws. We draw our tree inside the
+ * document body instead, hide the host tree beside that body, and keep the host
+ * header toggle — the tree follows its `aria-expanded` state.
+ */
+import { provideRemote, releaseRemote } from './remote.js'
+export const FILES_ID = '@local/dsh-code-viewer/files'
+export const FILES_KIND = 'files'
+
+const FILES_CSS = `
+/* The host navigator beside a preview is a raised card: layer-1 fill, large
+   radius, 8px inset, prominent elevation (FilesBody.module.css push). */
+.cv-files { display: flex; flex: none; flex-direction: column; box-sizing: border-box;
+  width: 260px; height: auto; min-height: 0; min-width: 0; margin: 8px;
+  align-self: stretch; overflow: hidden;
+  color: var(--dsw-alias-label-primary);
+  font-size: var(--dsh-content-font-size-secondary, 13px); line-height: 1.5;
+  background: var(--dsw-alias-bg-layer-1);
+  border: 0; border-radius: var(--dsw-radius-lg);
+  box-shadow: var(--dsw-elevation-prominent);
+  --dsw-elevation-stroke-color: var(--dsw-alias-border-l3); }
+/* The page variant fills its pane instead of floating. */
+.cv-files-page { flex: 1 1 auto; width: auto; margin: 0; border-radius: 0; box-shadow: none; }
+
+/* Search bar: the shared input atom, magnifier, and the reload tool inside. */
+.cv-files-searchbar { flex: 0 0 auto; box-sizing: border-box; height: 42px; padding: 8px 8px 4px; }
+.cv-files-searchfield { display: flex; gap: 2px; align-items: center; box-sizing: border-box;
+  height: 100%; padding: 0 2px; background: var(--dsw-alias-bg-layer-1);
+  border: 0.5px solid var(--dsw-alias-border-l4); border-radius: var(--dsw-radius-md); }
+.cv-files-searchfield:focus-within { border-color: var(--dsw-alias-state-business-primary); }
+.cv-files-searchicon { display: inline-flex; flex: 0 0 auto; width: 24px; height: 24px;
+  align-items: center; justify-content: center; color: var(--dsw-alias-label-tertiary); }
+.cv-files-searchinput { flex: 1 1 auto; min-width: 0; padding: 0 4px; color: var(--dsw-alias-label-primary);
+  font: inherit; background: transparent; border: none; outline: none; }
+.cv-files-searchinput::placeholder { color: var(--dsw-alias-label-dimmed); }
+.cv-files-searchtool { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center;
+  width: 24px; height: 24px; padding: 4px; border: 0; border-radius: var(--dsw-radius-sm);
+  background: transparent; color: var(--dsw-alias-label-tertiary); cursor: pointer; }
+.cv-files-searchtool:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+
+.cv-files-tree { flex: 1 1 auto; overflow: auto; padding: 4px 8px 12px; }
+.cv-files-level { margin: 0; padding: 0; list-style: none; }
+.cv-files-level .cv-files-level { padding-left: 18px; }
+.cv-files-item { margin: 0; padding: 0; }
+.cv-files-row { display: flex; align-items: center; width: 100%; min-width: 0;
+  border-radius: var(--dsw-radius-md); }
+.cv-files-action { display: flex; flex: 1 1 auto; gap: 6px; align-items: center; min-width: 0;
+  padding: 5px 10px; color: inherit; font: inherit; text-align: left;
+  background: transparent; border: 0; border-radius: var(--dsw-radius-md); cursor: pointer; }
+@media (hover: hover) {
+  .cv-files-row:hover { background: var(--dsw-alias-interactive-bg-hover); }
+  .cv-files-current:hover { background: var(--dsw-alias-interactive-bg-active); }
+}
+.cv-files-current { background: var(--dsw-alias-interactive-bg-active); }
+.cv-files-hidden { color: var(--dsw-alias-label-secondary); }
+.cv-files-icon { display: inline-flex; flex: 0 0 auto; align-items: center;
+  color: var(--dsw-alias-label-tertiary); }
+.cv-files-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.cv-files-preview .cv-files-name { font-style: italic; }
+.cv-files-accessory { display: flex; flex: 0 0 auto; align-items: center; padding-right: 10px; }
+.cv-files-git { font-size: 11px; font-weight: 600; min-width: 12px; text-align: center;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.cv-files-git-M, .cv-files-git-A { color: var(--dsw-alias-state-success-primary, #3fb950); }
+.cv-files-git-D { color: var(--dsw-alias-state-error-primary, #f85149); }
+.cv-files-git-U { color: var(--dsw-alias-state-warning-primary, #d29922); }
+.cv-files-git-dir { color: var(--dsw-alias-state-success-primary, #3fb950); }
+.cv-files-note { margin: 0; padding: 3px 10px; color: var(--dsw-alias-label-tertiary); font-size: 12px; }
+
+/* Host navigator is a single-seat factory — hide it next to our in-body tree.
+   The header's toggle stays: our tree follows the same pane preference. */
+[data-files-navigator-row]:has(.dsh-code-viewer) > [data-files-navigator] {
+  display: none !important;
+}
+`
+
+/**
+ * Install files-tree CSS (and host-navigator suppression) for the plugin lifetime.
+ * @param {object} ctx - client plugin context.
+ */
+export function registerFiles(ctx) {
+  // The plugin's own `inject` stays `remote`-free (see plugin.jsx); this child
+  // scope acquires the service for the tree without gating the editors.
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['remote', 'remote.workspaceFiles'], (scoped) => {
+      provideRemote(scoped.remote)
+      scoped.effect(() => () => releaseRemote(), 'code-viewer: files remote')
+    })
+  }
+
+  const style = document.createElement('style')
+  style.dataset.codeViewerFiles = ''
+  style.textContent = FILES_CSS
+  document.head.appendChild(style)
+  ctx.effect(() => () => style.remove(), 'code-viewer: files styles')
+  console.info('[dsh-code-viewer] files tree styles installed (in-body; host navigator suppressed)')
+}

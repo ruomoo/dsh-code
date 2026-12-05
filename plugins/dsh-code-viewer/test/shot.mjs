@@ -83,10 +83,16 @@ await page.evaluate(async (text) => {
   const captured = {}
   const ctx = {
     effect: fn => fn(),
+    inject: (_deps, callback) => callback(ctx),
     locale: { register: () => () => {}, bind: () => key => key },
     documentPreviews: { register: (d) => { if (captured.definition === undefined) captured.definition = d; return () => {} } },
-    slots: { inject: (_o, cb) => cb(), register: (options, Component) => { if (captured.Body === undefined && options.key === '@local/dsh-code-viewer/code') captured.Body = Component; return () => {} } },
+    slots: {
+      inject: (_o, cb) => cb(),
+      register: (options, Component) => { if (captured.Body === undefined && options.key === '@local/dsh-code-viewer/code') captured.Body = Component; return () => {} },
+      registerFactory: () => () => {},
+    },
     sidebarRight: { openResource: () => {} },
+    sidebarRightTabs: { register: () => () => {} },
     remote: { workspaceFiles: { list: async () => ({ ok: true, value: { entries: [], truncated: false } }) } },
   }
   module.apply(ctx)

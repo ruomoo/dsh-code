@@ -57,12 +57,12 @@ const browser = await chromium.launch({ channel: 'chrome' })
 const page = await browser.newPage({ viewport: { width: 960, height: 640 } })
 
 const errors = []
-page.on('pageerror', error => { if (!/reading 'isEmpty'/.test(error.message)) errors.push(`pageerror: ${error.message}\n${error.stack ?? ''}`) })
+page.on('pageerror', error => { if (!/reading 'isEmpty'/.test(error.message)) { errors.push(`pageerror: ${error.message}`); console.log('PAGEERROR', error.message, '\n', (error.stack ?? '').split('\n').slice(0, 4).join('\n')) } })
 page.on('console', message => {
   // CodeMirror's height estimator can throw on a synthetic click right after a scripted scroll; the interaction itself still completes.
   if (message.type() === 'error' && /isEmpty/.test(message.text())) return
   if (message.type() === 'error') errors.push(`console: ${message.text()}`)
-  else console.log('BROWSER LOG:', message.text())
+  else console.log('BROWSER LOG:', message.text(), ...(message.args?.() ?? []).map(a => { try { return String(a) } catch { return '?' } }))
 })
 page.on('response', response => { if (response.status() === 404) console.log('MISS', response.url()) })
 
@@ -92,10 +92,15 @@ const report = await page.evaluate(async (text) => {
   })
   check('factory returns inject + apply', Array.isArray(module.inject) && typeof module.apply === 'function')
 
-  // Fake the three service surfaces the plugin reads.
-  const captured = { definitions: [], slots: [] }
+  // Fake the service surfaces the plugin reads.
+  const captured = { definitions: [], slots: [], tabTypes: [], factories: [] }
   const ctx = {
     effect: fn => fn(),
+    inject: (deps, callback) => {
+      // Mirror host: child inject only runs when its deps resolve.
+      if (Array.isArray(deps) && deps.includes('remote') && ctx.remote == null) return
+      callback(ctx)
+    },
     locale: {
       register: () => () => {},
       bind: () => key => key,
@@ -106,16 +111,21 @@ const report = await page.evaluate(async (text) => {
     slots: {
       inject: (_owner, callback) => callback(),
       register: (options, Component) => { captured.slots.push({ options, Component }); return () => {} },
+      registerFactory: (options, Component) => { captured.factories.push({ options, Component }); return () => {} },
     },
     sidebarRight: { openResource: () => {} },
+    sidebarRightTabs: {
+      register: (definition) => { captured.tabTypes.push(definition); return () => {} },
+    },
     remote: {
       workspaceFiles: {
+        // The host refuses an empty path, so callers address the root as '.'.
         list: async (sessionId, path) => ({
           ok: true,
           value: {
             path,
             truncated: false,
-            entries: path === ''
+            entries: path === '.' || path === ''
               ? [{ name: 'plugins', type: 'directory' }, { name: 'README.md', type: 'file' }]
               : path === 'plugins'
                 ? [{ name: 'src', type: 'directory' }, { name: 'readme.md', type: 'file' }]
@@ -127,7 +137,8 @@ const report = await page.evaluate(async (text) => {
   }
   module.apply(ctx)
 
-  check('two renderers registered', captured.definitions.length === 2 && captured.slots.length === 2, JSON.stringify(captured.definitions.map(d => d.id)))
+  const docSlots = captured.slots.filter(slot => slot.options?.name === 'sidebar.right.tab.document')
+  check('two renderers registered', captured.definitions.length === 2 && docSlots.length === 2, JSON.stringify(captured.definitions.map(d => d.id)))
   check('renderer titles', JSON.stringify(captured.definitions.map(d => d.title?.())) === JSON.stringify(['CodeMirror', 'Monaco']), JSON.stringify(captured.definitions.map(d => d.title?.())))
   const definition = captured.definitions[0]
   check('definition registered', definition !== undefined)
@@ -135,9 +146,11 @@ const report = await page.evaluate(async (text) => {
   check('scope suffixes', JSON.stringify(definition?.extensions) === JSON.stringify(['ts', 'tsx', 'js', 'py', 'java']), JSON.stringify(definition?.extensions))
   check('paged text', definition?.loading === 'text-pages')
   check('no framework anchors', definition?.sourceLines === false)
-  check('slot key equals definition id', captured.slots[0]?.options?.key === definition?.id)
+  check('slot key equals definition id', docSlots[0]?.options?.key === definition?.id)
+  // Factory override is impossible (host already owns sidebar.files.navigator).
+  // The custom tree is drawn inside the document body instead.
 
-  const Body = captured.slots[0].Component
+  const Body = docSlots[0].Component
   const container = document.getElementById('mount')
   const root = window.__TEST__.createRoot(container)
 
@@ -190,6 +203,8 @@ const report = await page.evaluate(async (text) => {
 
   const editor = container.querySelector('.cm-editor')
   check('editor mounted', editor !== null)
+  check('in-body files tree mounted', container.querySelector('.cv-files') !== null)
+  check('files tree lists workspace roots', (container.querySelector('.cv-files-tree')?.textContent ?? '').includes('plugins'))
   check('editor keeps native selection enabled', container.querySelector('.cm-content')?.getAttribute('contenteditable') === 'true', container.querySelector('.cm-content')?.getAttribute('contenteditable') ?? 'none')
   check('line numbers rendered', container.querySelectorAll('.cm-lineNumbers .cm-gutterElement').length > 1)
 
@@ -337,7 +352,7 @@ const report = await page.evaluate(async (text) => {
   check('string line params select the target', /v149/.test(stringSelected.active) || stringSelected.painted > 0, JSON.stringify(stringSelected))
 
   // Monaco: the second renderer, loaded on demand from the served AMD build.
-  const monacoSlot = captured.slots[1]
+  const monacoSlot = docSlots[1]
   check('monaco slot key matches its definition', monacoSlot?.options?.key === captured.definitions[1]?.id, monacoSlot?.options?.key)
   window.define = Object.assign(function define() {}, { amd: {} })
   const monacoHost = document.createElement('div')

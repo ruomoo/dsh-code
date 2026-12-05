@@ -6,10 +6,13 @@
  * never builds a URL or parses an address.
  */
 
+import { filesRemote } from './files/remote.js'
+
 /** Server routes this client calls. */
 export const ROUTES = {
   definition: '/plugin/code-viewer/definition',
   hover: '/plugin/code-viewer/hover',
+  gitStatus: '/plugin/code-viewer/git-status',
 }
 
 /**
@@ -73,9 +76,28 @@ async function queryHost(route, params) {
  * @param {string} path - workspace-relative directory path ('' for the root).
  * @returns {Promise<Array<{ name: string, type: string }>>} entries, directories first.
  */
+/** @returns {object | null} the workspace-files remote from any source. */
+function workspaceFilesOf(ctx) {
+  try {
+    if (ctx?.remote?.workspaceFiles !== undefined) return ctx.remote.workspaceFiles
+  } catch {
+    // `ctx.remote` throws when this context did not inject it; the child scope
+    // that did injects hands the service over through `files/remote.js`.
+  }
+  return filesRemote()?.workspaceFiles ?? null
+}
+
 export async function listDirectory(ctx, sessionId, path) {
-  const result = await ctx.remote.workspaceFiles.list(sessionId, path)
-  if (result?.ok !== true) throw new Error(result?.failure?.message ?? 'cannot list this directory')
+  const files = workspaceFilesOf(ctx)
+  if (typeof files?.list !== 'function') throw new Error('workspace listing is unavailable')
+  // The generated client takes a request lifetime, exactly like the host tree.
+  // The host refuses an empty path, so the workspace root is addressed as '.'.
+  const signal = typeof AbortController === 'function' ? new AbortController().signal : undefined
+  const result = await files.list(sessionId, path === '' ? '.' : path, signal)
+  if (result?.ok !== true) {
+    const reason = result?.error?.message ?? result?.error?.code ?? 'cannot list this directory'
+    throw new Error(reason)
+  }
   return [...result.value.entries].sort((left, right) => {
     const leftDir = left.type === 'directory' ? 0 : 1
     const rightDir = right.type === 'directory' ? 0 : 1

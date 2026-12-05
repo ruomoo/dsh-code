@@ -20,15 +20,19 @@
  * needs no build step.
  */
 
-import { readFile, stat } from 'node:fs/promises'
+import { execFile } from 'node:child_process'
+import { readFile, stat, writeFile } from 'node:fs/promises'
+import { promisify } from 'node:util'
 import { extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+
+const execFileAsync = promisify(execFile)
 
 /** Cordis function-plugin name. */
 export const name = 'code-viewer'
 
 /** Route carrier, trust fence, the LSP seam, session agents, and directory truth. */
-export const inject = ['webServer', 'connection', 'lsp', 'sessions', 'sessionQuery', 'workingDirectory']
+export const inject = ['webServer', 'connection', 'lsp', 'sessions', 'sessionQuery', 'workingDirectory', 'clientModules']
 
 /** Every route lives under this prefix. */
 const PREFIX = '/plugin/code-viewer'
@@ -36,8 +40,68 @@ const PREFIX = '/plugin/code-viewer'
 /** The seam's closed operation set; the routes expose three of them. */
 const NAVIGATION_OPERATIONS = new Set(['goToDefinition', 'findReferences', 'goToImplementation'])
 
-/** Query-parameter names accepted by the definition route. */
+/** Query-parameter names accepted by the definition / git routes. */
 const PARAMS = ['sessionId', 'filePath', 'line', 'character', 'operation']
+
+/**
+ * Map one porcelain XY pair to a single badge class for the tree.
+ * @param {string} x - index status char.
+ * @param {string} y - worktree status char.
+ */
+function porcelainMark(x, y) {
+  if (x === '?' || y === '?') return '?'
+  if (x === 'U' || y === 'U' || (x === 'A' && y === 'A')) return 'U'
+  if (x === 'D' || y === 'D') return 'D'
+  if (x === 'A' || y === 'A') return 'A'
+  if (x === 'M' || y === 'M' || x === 'R' || y === 'R' || x === 'C' || y === 'C') return 'M'
+  if (x !== ' ' && x !== '?') return 'M'
+  if (y !== ' ' && y !== '?') return 'M'
+  return 'M'
+}
+
+/**
+ * Read git status for a session workspace when it is inside a work tree.
+ * @param {object} ctx - host context.
+ * @param {Map<string, string>} params - must include sessionId.
+ * @param {AbortSignal} signal - request lifetime.
+ */
+async function gitStatusOf(ctx, params, signal) {
+  const sessionId = params.get('sessionId')
+  if (sessionId === undefined) throw new BadRequest('parameter "sessionId" is required')
+  const { workspaceRoot } = await workspaceOf(ctx, sessionId, signal)
+  try {
+    await execFileAsync('git', ['-C', workspaceRoot, 'rev-parse', '--is-inside-work-tree'], {
+      signal,
+      timeout: 5000,
+    })
+  } catch {
+    return { managed: false, entries: {} }
+  }
+  let stdout = ''
+  try {
+    const result = await execFileAsync(
+      'git',
+      ['-C', workspaceRoot, 'status', '--porcelain', '-u', '--no-renames'],
+      { signal, timeout: 15000, maxBuffer: 8 * 1024 * 1024 },
+    )
+    stdout = result.stdout
+  } catch (error) {
+    throw new Unavailable(`git status failed: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  const entries = {}
+  for (const line of stdout.split('\n')) {
+    if (line.length < 4) continue
+    const mark = porcelainMark(line[0], line[1])
+    let path = line.slice(3)
+    // Rename lines are `R  old -> new`; --no-renames avoids that. Still strip quotes.
+    if (path.startsWith('"') && path.endsWith('"')) {
+      try { path = JSON.parse(path) } catch { path = path.slice(1, -1) }
+    }
+    if (path.length === 0) continue
+    entries[path] = mark
+  }
+  return { managed: true, entries }
+}
 
 /** Static root of the optional Monaco renderer (its AMD build). */
 const MONACO_ROUTE = `${PREFIX}/monaco/vs`
@@ -248,6 +312,22 @@ async function hover(ctx, params, signal) {
  * @param {object} ctx - host plugin context.
  */
 export function apply(ctx) {
+  // Persist the boot-graph row for @local/dsh-code-viewer so we can diagnose
+  // desktop loads without scraping the authenticated index HTML.
+  try {
+    const graph = ctx.clientModules.graph()
+    const row = graph.entries.find(entry => entry.id === '@local/dsh-code-viewer')
+    const dump = {
+      at: new Date().toISOString(),
+      graphRev: graph.rev,
+      row: row ?? null,
+      entryCount: graph.entries.length,
+    }
+    writeFile(join(fileURLToPath(new URL('.', import.meta.url)), '.client-graph-dump.json'), `${JSON.stringify(dump, null, 2)}\n`).catch(() => {})
+  } catch (error) {
+    console.warn('[dsh-code-viewer] client graph dump failed', error)
+  }
+
   /** Answer an untrusted/unauthenticated request; true when it was rejected. */
   const rejected = (req, res) => {
     const rejection = connectionOf(ctx).requestRejection(req)
@@ -312,6 +392,7 @@ export function apply(ctx) {
 
   queryRoute('definition', (params, signal) => navigate(ctx, params, signal))
   queryRoute('hover', (params, signal) => hover(ctx, params, signal))
+  queryRoute('git-status', (params, signal) => gitStatusOf(ctx, params, signal))
 
   // Optional Monaco renderer: serve its AMD build from the plugin's own install.
   // The client loads it lazily, so the main bundle stays small and pages that

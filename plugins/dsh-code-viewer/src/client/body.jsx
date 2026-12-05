@@ -8,6 +8,7 @@
 import { React, ReactDOM } from './context.js'
 import { languageFor } from './codemirror.js'
 import { createMonacoEngine } from './monaco.js'
+import { createFilesPanel } from './files/panel.jsx'
 import { fileAddress, hoverAt, listDirectory, navigate, parseAddress } from './requests.js'
 import { Crumbs, DirectoryMenu, HoverTip, MenuShell, ReferencesPanel, SymbolMenu, TerminalButton } from './chrome.jsx'
 
@@ -33,9 +34,24 @@ function asPositiveInt(value) {
  * @returns {Function} the React component for that renderer.
  */
 export function createCodeView(createEngine, ctx, rendererLabels = []) {
+  // One panel component per engine binding; closes over ctx for listing/opens.
+  const FilesPanel = createFilesPanel({ ctx, page: false })
+
   return function CodeView(props) {
-    const { useCallback, useEffect, useRef, useState } = React
+    const { useCallback, useEffect, useLayoutEffect, useRef, useState } = React
     const { content, wrap, resourceAddress, scrollportRef, t } = props
+    /** Prefer host sidebarRight; harness tests still pass props.openResource. */
+    const openDocument = (address, params = {}) => {
+      if (typeof props.openResource === 'function') {
+        props.openResource(address, params)
+        return
+      }
+      ctx.sidebarRight.openResource(address, {
+        params,
+        destination: 'sidebar',
+        revealIfOpened: true,
+      })
+    }
     const host = useRef(null)
     const engine = useRef(null)
     const timer = useRef(0)
@@ -163,7 +179,7 @@ export function createCodeView(createEngine, ctx, rendererLabels = []) {
      * path plus a second breadcrumb row. Without a framework header (tests,
      * other hosts) the row stays inline.
      */
-    useEffect(() => {
+    useLayoutEffect(() => {
       const body = host.current
       if (body === null || ReactDOM === undefined) return undefined
       const frame = body.closest('[data-textpreview-content]')?.parentElement
@@ -203,7 +219,7 @@ export function createCodeView(createEngine, ctx, rendererLabels = []) {
     }, [])
 
     // Keep the header row in step with the file; the body owns only the editor.
-    useEffect(() => {
+    useLayoutEffect(() => {
       crumbsRoot.current?.render(
         <Crumbs
           segments={segments}
@@ -219,9 +235,9 @@ export function createCodeView(createEngine, ctx, rendererLabels = []) {
     const openEntry = useCallback((entry, basePath) => {
       if (target === null) return
       const path = basePath === '' ? entry.name : `${basePath}/${entry.name}`
-      props.openResource?.(fileAddress(target.sessionId, path), {})
+      openDocument(fileAddress(target.sessionId, path))
       setMenu(null)
-    }, [target?.sessionId])
+    }, [target?.sessionId, props.openResource])
 
     /** Refresh the outline from the current renderer. */
     const refreshOutline = useCallback(() => {
@@ -246,8 +262,11 @@ export function createCodeView(createEngine, ctx, rendererLabels = []) {
     /** Open one target in a new sidebar tab, at its line and column. */
     const go = useCallback((hit) => {
       if (target === null) return
-      props.openResource?.(fileAddress(target.sessionId, pathOfHit(hit)), { line: hit.line, character: hit.character })
-    }, [target?.sessionId, target?.path])
+      openDocument(fileAddress(target.sessionId, pathOfHit(hit)), {
+        line: hit.line,
+        character: hit.character,
+      })
+    }, [target?.sessionId, target?.path, props.openResource])
 
     /** Cmd/Ctrl click navigates; alt click lists references. */
     const onClick = useCallback(async (cursor, operation) => {
@@ -392,6 +411,11 @@ export function createCodeView(createEngine, ctx, rendererLabels = []) {
         <div className="cv-main">
           <div className="cv-editor" ref={host} />
           {engineError === null ? null : <div className="cv-empty">{engineError}</div>}
+          <FilesPanel
+            useTabInfo={props.useTabInfo}
+            t={t}
+            sessionId={target?.sessionId ?? null}
+          />
         </div>
         {refs === null ? null : (
           <ReferencesPanel

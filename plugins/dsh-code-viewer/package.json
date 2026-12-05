@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Code navigation in DSH document previews: CodeMirror 6 view, jump-to-definition, hover, references, outline",
+  "description": "Code navigation and workspace files tree for DSH: CodeMirror/Monaco previews, git status, preview/permanent opens",
   "exports": {
     ".": "./index.js",
     "./client": "./dist/client.js"
@@ -23,7 +23,7 @@
     },
     "client": {
       "platform": "web",
-      "immediately": false,
+      "immediately": true,
       "inject": [
         "@deepseek-ai/dsh-client-ui-sidebar-documentpreview",
         "@deepseek-ai/dsh-client-ui-sidebar-right",

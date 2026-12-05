@@ -1,0 +1,77 @@
+/**
+ * Temporary/preview marker in the tab strip.
+ *
+ * The host renders every document tab title from its own per-kind title slot, so
+ * a plugin cannot change one tab's title component. The tab chip does carry
+ * stable data attributes (`data-dockkit-tab` on the chip, `data-dockkit-tab-title`
+ * on the title span), so the preview tab is marked with an injected rule that
+ * targets its id. When the attribute or the tab record is missing nothing is
+ * drawn — this never breaks the strip.
+ */
+
+/** Id of the tab currently marked as the temporary preview. */
+let markedId = null
+
+/** @type {HTMLStyleElement | null} */
+let styleElement = null
+
+/** Create the style element lazily. */
+function ensureStyle() {
+  if (styleElement !== null) return styleElement
+  styleElement = document.createElement('style')
+  styleElement.dataset.codeViewerTabMark = ''
+  document.head.appendChild(styleElement)
+  return styleElement
+}
+
+/** Repaint the injected rules for the current marker. */
+function render() {
+  const style = ensureStyle()
+  style.textContent = markedId === null
+    ? ''
+    : `[data-dockkit-tab="${markedId}"] [data-dockkit-tab-title]::after {
+        content: '';
+        display: inline-block;
+        width: 6px;
+        height: 6px;
+        margin-left: 5px;
+        border-radius: 50%;
+        background: currentColor;
+        opacity: 0.45;
+        vertical-align: middle;
+      }`
+}
+
+/**
+ * Resolve the tab id that shows one address.
+ * @param {object} sidebarRight - the sidebar face.
+ * @param {string} sessionId - session that owns the tab.
+ * @param {string} address - the resource address.
+ * @returns {string | null} the tab id, when the layout already holds it.
+ */
+function tabIdOf(sidebarRight, sessionId, address) {
+  try {
+    const tabs = sidebarRight?.tabsIn?.(sessionId) ?? []
+    const hit = tabs.find(tab => tab.contentId === address || tab.address === address)
+    return hit?.id ?? null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Mark (or unmark) the tab that shows one address as a temporary preview.
+ * @param {object} sidebarRight - the sidebar face.
+ * @param {string} sessionId - session that owns the tab.
+ * @param {string} address - the resource address, or null to clear the marker.
+ */
+export function markTemporaryTab(sidebarRight, sessionId, address) {
+  markedId = address === null ? null : tabIdOf(sidebarRight, sessionId, address)
+  render()
+}
+
+/** Remove the marker (a permanent open, or the tree unmounting). */
+export function clearTemporaryTab() {
+  markedId = null
+  render()
+}
