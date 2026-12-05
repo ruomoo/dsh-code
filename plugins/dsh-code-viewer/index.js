@@ -560,7 +560,9 @@ async function commitOf(ctx, params, signal) {
           output = await gitIn(workspaceRoot, ['commit', '-m', message], signal, 60000, env)
           // The private index committed the worktree state; bring the real index
           // for those paths back in line so nothing shows as half-staged.
-          await gitIn(workspaceRoot, ['reset', '-q', 'HEAD', '--', ...files], signal).catch(() => {})
+          await gitIn(workspaceRoot, ['reset', '-q', 'HEAD', '--', ...files], signal).catch((error) => {
+            console.warn('[code-viewer] index reset after commit failed', error instanceof Error ? error.message : error)
+          })
         } finally {
           rm(indexFile, { force: true }).catch(() => {})
         }
