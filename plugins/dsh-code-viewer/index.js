@@ -233,6 +233,14 @@ async function changesOf(ctx, params, signal) {
         count = { added: null, removed: null }
       }
     }
+    // The mtime lets the client tell "same diff" from "file edited again" even
+    // when the +/- counts happen to stay identical.
+    let mtime = null
+    try {
+      mtime = (await stat(join(workspaceRoot, path))).mtimeMs
+    } catch {
+      mtime = null
+    }
     files.push({
       path,
       status: mark === '?' ? 'U' : mark,
@@ -241,6 +249,7 @@ async function changesOf(ctx, params, signal) {
       untracked,
       added: count.added,
       removed: count.removed,
+      mtime,
     })
   }
   return { managed: true, branch, files }

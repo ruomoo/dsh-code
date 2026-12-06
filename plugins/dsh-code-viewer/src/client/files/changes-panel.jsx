@@ -12,8 +12,51 @@ const DEFAULT_TREE_WIDTH = 260
 const MIN_TREE_WIDTH = 160
 const MAX_TREE_WIDTH = 720
 
-/** Stable key: the tweaked width survives rebuilds and page reloads. */
+/** Diff text per session:path, so switching tabs back does not refetch. */
+const diffCache = new Map()
+
+/** Drop cached diffs whose file stats changed, so the next mount refetches them. */
+function pruneDiffCache(sessionId, files) {
+  const seen = new Set(files.map(file => `${sessionId}:${file.path}`))
+  for (const key of [...diffCache.keys()]) {
+    if (!key.startsWith(`${sessionId}:`)) continue
+    const path = key.slice(String(sessionId).length + 1)
+    const file = files.find(item => item.path === path)
+    const cached = diffCache.get(key)
+    const stale = file === undefined
+      || cached.added !== file.added
+      || cached.removed !== file.removed
+      || cached.mtime !== file.mtime
+    if (stale) diffCache.delete(key)
+    seen.delete(key)
+  }
+}
+
+/** Stable keys: layout memories survive rebuilds and page reloads. */
 const WIDTH_KEY = 'dsh-code-viewer.changesFilesWidth'
+const COLLAPSED_KEY = 'dsh-code-viewer.collapsedDiffs'
+
+/** @returns {Set<string>} the paths whose diffs were left collapsed. */
+function readCollapsedDiffs(sessionId) {
+  try {
+    const all = JSON.parse(window.localStorage.getItem(COLLAPSED_KEY) ?? '{}')
+    const list = all?.[String(sessionId)] ?? []
+    return new Set(Array.isArray(list) ? list.filter(path => typeof path === 'string') : [])
+  } catch {
+    return new Set()
+  }
+}
+
+/** Persist one session's collapsed paths without disturbing the others. */
+function writeCollapsedDiffs(sessionId, collapsed) {
+  try {
+    const all = JSON.parse(window.localStorage.getItem(COLLAPSED_KEY) ?? '{}')
+    all[String(sessionId)] = [...collapsed]
+    window.localStorage.setItem(COLLAPSED_KEY, JSON.stringify(all))
+  } catch {
+    // Storage may be denied; collapsing still works for this mount.
+  }
+}
 
 /** Natural, case-insensitive order over path segments, like the file tree. */
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
@@ -97,21 +140,27 @@ function statusClass(status) {
  * @param {object} props - session, path, and copy.
  * @returns {object} the diff block.
  */
-function DiffBlock({ sessionId, path, t }) {
+function DiffBlock({ sessionId, path, t, added = null, removed = null, mtime = null, reloadToken = 0 }) {
   const { useEffect, useState } = React
-  const [state, setState] = useState({ loading: true, lines: [], error: null })
+  const key = `${sessionId}:${path}`
+  const cached = diffCache.get(key)
+  const [state, setState] = useState(() => (cached === undefined
+    ? { loading: true, lines: [], error: null }
+    : { loading: false, lines: cached.lines, error: null }))
   useEffect(() => {
+    if (reloadToken === 0 && diffCache.has(key)) return undefined
     let cancelled = false
     diffTextOf(sessionId, path).then((result) => {
       if (cancelled) return
       const lines = contentLines(result.text ?? '')
       if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop()
+      diffCache.set(key, { lines, added, removed, mtime })
       setState({ loading: false, lines, error: null })
     }).catch((error) => {
       if (!cancelled) setState({ loading: false, lines: [], error: String(error?.message ?? error) })
     })
     return () => { cancelled = true }
-  }, [sessionId, path])
+  }, [key, sessionId, path, added, removed, mtime, reloadToken])
 
   if (state.loading) return <div className="cv-diff-inline"><div className="cv-files-note">{t('loading')}</div></div>
   if (state.error !== null) return <div className="cv-diff-inline"><div className="cv-files-note">{state.error}</div></div>
@@ -149,7 +198,7 @@ export function ChangesPanel(props) {
   const sessionId = props.sessionId ?? props.useTabInfo?.()?.sidebar?.sessionId ?? null
   const t = props.t ?? (key => key)
   const [state, setState] = useState({ loading: true, managed: true, branch: null, files: [], error: null })
-  const [collapsed, setCollapsed] = useState(() => new Set())
+  const [collapsed, setCollapsed] = useState(() => readCollapsedDiffs(sessionId))
   const [branches, setBranches] = useState({ current: null, list: [] })
   const [menuOpen, setMenuOpen] = useState(false)
   const [branchError, setBranchError] = useState(null)
@@ -158,8 +207,11 @@ export function ChangesPanel(props) {
   const [copiedPath, setCopiedPath] = useState(null)
   const [commitOpen, setCommitOpen] = useState(false)
   const [commitBusy, setCommitBusy] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
+  const [reloadToken, setReloadToken] = useState(0)
   const [toast, setToast] = useState(null)
   const HostToast = primitives?.Toast
+  const RefreshIcon = primitives?.IconRefreshOutlineRegular
   const [closedDirs, setClosedDirs] = useState(() => new Set())
   const [unchecked, setUnchecked] = useState(() => new Set())
   const [flashPath, setFlashPath] = useState(null)
@@ -174,6 +226,11 @@ export function ChangesPanel(props) {
   useEffect(() => {
     window.localStorage.setItem(WIDTH_KEY, String(Math.round(treeWidth)))
   }, [treeWidth])
+
+  useEffect(() => {
+    writeCollapsedDiffs(sessionId, collapsed)
+  }, [sessionId, collapsed])
+
 
   // Window-level listeners keep the drag alive outside the thin handle.
   const resizeMove = (event) => {
@@ -225,6 +282,7 @@ export function ChangesPanel(props) {
     if (sessionId === null) return
     try {
       const result = await changesOf(sessionId)
+      pruneDiffCache(sessionId, result.files)
       setState({ loading: false, managed: result.managed, branch: result.branch, files: result.files, error: null })
     } catch (error) {
       setState(previous => ({ ...previous, loading: false, error: String(error?.message ?? error) }))
@@ -307,6 +365,40 @@ export function ChangesPanel(props) {
       setCopiedPath(null)
     }
   }
+
+  /** Refetch the whole panel: list, branch, and every diff. */
+  const refreshAll = async () => {
+    if (sessionId === null || refreshing) return
+    setRefreshing(true)
+    diffCache.clear()
+    // Blank the pane first, like the host's own refresh: empty list, empty tree,
+    // then everything is fetched and drawn again.
+    setState({ loading: true, managed: true, branch: null, files: [], error: null })
+    try {
+      const next = await branchesOf(sessionId)
+      setBranches({ current: next.current, list: next.branches })
+    } catch {
+      // Branch refresh is best effort.
+    }
+    setReloadToken(token => token + 1)
+    await load()
+    window.setTimeout(() => setRefreshing(false), 160)
+  }
+
+  // Cmd/Ctrl+R refreshes this pane while it is mounted, matching the host's
+  // own refresh shortcut for document previews. Declared after refreshAll so
+  // the dependency list never reads it before its declaration.
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      const modifier = event.metaKey || event.ctrlKey
+      if (!modifier || event.altKey || event.shiftKey) return
+      if (event.key.toLowerCase() !== 'r') return
+      event.preventDefault()
+      void refreshAll()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [refreshAll])
 
   /** Show the host's own toast; it handles placement, timing, and dismissal. */
   const showToast = (message, ok) => {
@@ -477,7 +569,8 @@ export function ChangesPanel(props) {
           </button>
         </div>
         {expanded && sessionId !== null
-          ? <DiffBlock sessionId={sessionId} path={file.path} t={t} />
+          ? <DiffBlock sessionId={sessionId} path={file.path} t={t}
+              added={file.added} removed={file.removed} mtime={file.mtime} reloadToken={reloadToken} />
           : null}
       </div>
     )
@@ -556,6 +649,18 @@ export function ChangesPanel(props) {
             </span>
           )}
         <div className="cv-changes-commit-actions">
+          <button type="button" className={`cv-changes-refresh${refreshing ? ' cv-changes-refresh-busy' : ''}`}
+            title={t('reload')} aria-label={t('reload')} disabled={refreshing}
+            onClick={() => { void refreshAll() }}>
+            {RefreshIcon === undefined
+              ? (
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                  <path d="M13 8a5 5 0 1 1-1.6-3.7M13 3.2V6h-2.8" stroke="currentColor" strokeWidth="1.4"
+                    strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                )
+              : <RefreshIcon />}
+          </button>
           <button type="button" className="cv-changes-commit-main"
             disabled={commitBusy || selectedCount === 0}
             title={selectedCount === 0 ? t('needSelection') : t('commitAndPush')}
@@ -610,6 +715,13 @@ export function ChangesPanel(props) {
           </div>
         </aside>
       </div>
+      {refreshing
+        ? (
+          <div className="cv-changes-overlay" role="status" aria-live="polite">
+            <span className="cv-changes-spinner" aria-hidden="true" />
+          </div>
+          )
+        : null}
       {toast === null
         ? null
         : primitives?.Toast === undefined

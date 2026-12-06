@@ -124,6 +124,18 @@ function themeFor(monaco, dark) {
  * @param {object} options - initial text, suffix, wrap preference, and gesture callbacks.
  * @returns {Promise<object>} the engine handle shared with the CodeMirror one.
  */
+/** Read the plugin's code size as a number; Monaco only accepts numbers. */
+function codeFontSize() {
+  // DSH defines its tokens on <body>, so read there — the document root has none.
+  const style = getComputedStyle(document.body)
+  const codeValue = Number.parseFloat(style.getPropertyValue('--dsh-code-font-size'))
+  const contentValue = Number.parseFloat(style.getPropertyValue('--dsh-content-font-size'))
+  const base = Number.isFinite(codeValue) ? codeValue : 11
+  const content = Number.isFinite(contentValue) ? contentValue : 14
+  // Mirrors --cv-font-code: the code setting, but never far below body text.
+  return Math.max(Math.max(10, Math.min(16, base)) + 1, content - 2)
+}
+
 export async function createMonacoEngine({ text, suffix, wrap, onClick, onHover, onSelection }) {
   const monaco = await loadMonaco()
   const container = document.createElement('div')
@@ -150,7 +162,7 @@ export async function createMonacoEngine({ text, suffix, wrap, onClick, onHover,
     folding: true,
     renderLineHighlight: 'line',
     wordWrap: wrap ? 'on' : 'off',
-    fontSize: 12.5,
+    fontSize: codeFontSize(),
     scrollbar: { verticalScrollbarSize: 10, horizontalScrollbarSize: 10 },
   })
   const model = editor.getModel()
@@ -162,14 +174,25 @@ export async function createMonacoEngine({ text, suffix, wrap, onClick, onHover,
   // zero-width editor when the first frame measured a transitioning pane.
 
 
-  // Follow the host's light/dark switch without reloading.
+  // Follow the host's theme and code-size settings without reopening the file.
+  let currentSize = codeFontSize()
   const observer = new MutationObserver(() => {
     const next = isDark()
-    if (next === dark) return
-    dark = next
-    monaco.editor.setTheme(themeFor(monaco, dark))
+    if (next !== dark) {
+      dark = next
+      monaco.editor.setTheme(themeFor(monaco, dark))
+    }
+    const size = codeFontSize()
+    if (size !== currentSize) {
+      currentSize = size
+      editor.updateOptions({ fontSize: size })
+      editor.layout()
+    }
   })
-  observer.observe(document.body, { attributes: true, attributeFilter: ['data-ds-dark-theme'] })
+  observer.observe(document.body, {
+    attributes: true,
+    attributeFilter: ['data-ds-dark-theme', 'style', 'class'],
+  })
 
   editor.onMouseDown((event) => {
     const position = event.target.position

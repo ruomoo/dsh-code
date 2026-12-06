@@ -60,7 +60,7 @@ const theme = EditorView.theme({
   // the selection and cursor entirely.
   '&': {
     height: '100%',
-    fontSize: '12.5px',
+    fontSize: 'var(--cv-font-code)',
     color: 'var(--dsw-alias-label-document-preview)',
   },
   '.cm-scroller': {

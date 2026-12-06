@@ -17,7 +17,7 @@ const FILES_CSS = `
   width: 260px; height: auto; min-height: 0; min-width: 0; margin: 8px;
   align-self: stretch; overflow: hidden;
   color: var(--dsw-alias-label-primary);
-  font-size: var(--dsh-content-font-size-secondary, 13px); line-height: 1.5;
+  font-size: var(--cv-font-control); line-height: 1.5;
   background: var(--dsw-alias-bg-layer-1);
   border: 0; border-radius: var(--dsw-radius-lg);
   box-shadow: var(--dsw-elevation-prominent);
@@ -65,7 +65,7 @@ const FILES_CSS = `
 .cv-files-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .cv-files-preview .cv-files-name { font-style: italic; }
 .cv-files-accessory { display: flex; flex: 0 0 auto; align-items: center; padding-right: 10px; }
-.cv-files-git { font-size: 11px; font-weight: 600; min-width: 12px; text-align: center;
+.cv-files-git { font-size: var(--cv-font-meta); font-weight: 600; min-width: 12px; text-align: center;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 /* VS Code git decoration colours (dark default; light overridden below). */
 .cv-files { --cv-git-modified: #e2c08d; --cv-git-added: #81b88b; --cv-git-untracked: #73c991;
@@ -78,7 +78,7 @@ body:not([data-ds-dark-theme]) .cv-files { --cv-git-modified: #895503; --cv-git-
 .cv-files-git-D { color: var(--cv-git-deleted); }
 .cv-files-git-R, .cv-files-git-C { color: var(--cv-git-renamed); }
 .cv-files-git-dir { color: var(--cv-git-modified); }
-.cv-files-note { margin: 0; padding: 3px 10px; color: var(--dsw-alias-label-tertiary); font-size: 12px; }
+.cv-files-note { margin: 0; padding: 3px 10px; color: var(--dsw-alias-label-tertiary); font-size: var(--cv-font-meta); }
 
 /* Host navigator is a single-seat factory — hide it next to our in-body tree.
    The header's toggle stays: our tree follows the same pane preference. */

@@ -28,21 +28,32 @@ import { registerFiles } from './files/register.js'
 
 /** Chrome, editor frame, breadcrumb, menus, hover tip, references. */
 const CSS = `
+/* p01 font scale: every size in this plugin derives from a DSH setting.
+   Declared on <body> — where DSH itself defines its tokens — so the host header
+   breadcrumb and the portaled toast resolve them too, even outside our subtree. */
+body, .dsh-code-viewer, .cv-files, .cv-changes {
+  --cv-font-content: var(--dsh-content-font-size, 14px);
+  --cv-font-control: var(--dsh-content-font-size-secondary, 13px);
+  --cv-font-meta: calc(var(--cv-font-control) - 1px);
+  /* Code never reads smaller than two steps below body text, so raising the
+     main font size also lifts the editor when the code size is left alone. */
+  --cv-font-code: max(calc(12px + (var(--dsh-code-font-size, 11px) - 11px)), calc(var(--dsh-content-font-size, 14px) - 2px));
+}
 .dsh-code-viewer { display: flex; flex: 1 1 auto; flex-direction: column; width: 100%; height: 100%;
   min-width: 0; min-height: 0; overflow: hidden;
   background: var(--dsw-alias-bg-document-preview); color: var(--dsw-alias-label-document-preview); }
 .dsh-code-viewer .cv-bar { display: flex; align-items: center; gap: 8px; padding: 4px 10px;
-  border-bottom: 1px solid var(--dsw-alias-border-l1); font-size: 12px; min-height: 28px; }
+  border-bottom: 1px solid var(--dsw-alias-border-l1); font-size: var(--cv-font-meta); min-height: 28px; }
 .dsh-code-viewer .cv-crumbs { display: flex; align-items: center; gap: 1px; flex: 1;
   overflow-x: auto; white-space: nowrap; scrollbar-width: none; }
 .dsh-code-viewer .cv-crumbs::-webkit-scrollbar { display: none; }
 .dsh-code-viewer .cv-seg { background: transparent; border: 0; cursor: pointer; border-radius: 4px;
-  color: var(--dsw-alias-label-secondary); font-size: 12px; padding: 1px 4px; white-space: nowrap; }
+  color: var(--dsw-alias-label-secondary); font-size: var(--cv-font-control); padding: 1px 4px; white-space: nowrap; }
 .dsh-code-viewer .cv-seg:hover { background: var(--dsw-alias-bg-layer-2); }
 .dsh-code-viewer .cv-seg-file { color: var(--dsw-alias-label-primary); }
-.dsh-code-viewer .cv-sep { color: var(--dsw-alias-label-tertiary); font-style: normal; font-size: 11px; }
+.dsh-code-viewer .cv-sep { color: var(--dsw-alias-label-tertiary); font-style: normal; font-size: var(--cv-font-meta); }
 .dsh-code-viewer .cv-dots { background: transparent; border: 0; cursor: pointer; border-radius: 4px;
-  color: var(--dsw-alias-label-tertiary); font-size: 12px; padding: 1px 6px; }
+  color: var(--dsw-alias-label-tertiary); font-size: var(--cv-font-meta); padding: 1px 6px; }
 .dsh-code-viewer .cv-dots:hover { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); }
 /* The breadcrumb can live in the preview header, outside .dsh-code-viewer, so
    this block is not scoped to the body: it fills the header row's left side. */
@@ -51,12 +62,12 @@ const CSS = `
   overflow-x: auto; white-space: nowrap; scrollbar-width: none; }
 .cv-crumbs-host .cv-crumbs::-webkit-scrollbar { display: none; }
 .cv-crumbs-host .cv-seg { background: transparent; border: 0; cursor: pointer; border-radius: 4px;
-  color: var(--dsw-alias-label-secondary); font-size: 12px; padding: 1px 4px; white-space: nowrap; }
+  color: var(--dsw-alias-label-secondary); font-size: var(--cv-font-control); padding: 1px 4px; white-space: nowrap; }
 .cv-crumbs-host .cv-seg:hover { background: var(--dsw-alias-bg-layer-2); }
 .cv-crumbs-host .cv-seg-file { color: var(--dsw-alias-label-primary); }
-.cv-crumbs-host .cv-sep { color: var(--dsw-alias-label-tertiary); font-style: normal; font-size: 11px; }
+.cv-crumbs-host .cv-sep { color: var(--dsw-alias-label-tertiary); font-style: normal; font-size: var(--cv-font-meta); }
 .cv-crumbs-host .cv-dots { background: transparent; border: 0; cursor: pointer; border-radius: 4px;
-  color: var(--dsw-alias-label-tertiary); font-size: 12px; padding: 1px 6px; }
+  color: var(--dsw-alias-label-tertiary); font-size: var(--cv-font-meta); padding: 1px 6px; }
 .cv-crumbs-host .cv-dots:hover { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); }
 .dsh-code-viewer .cv-backdrop { position: fixed; inset: 0; z-index: 1000; }
 .dsh-code-viewer .cv-backdrop { position: fixed; inset: 0; z-index: 1000; }
@@ -65,24 +76,24 @@ const CSS = `
 .dsh-code-viewer .cv-menu { position: fixed; z-index: 1001; min-width: 260px; max-width: 560px;
   max-height: 55vh; overflow: auto; padding: 4px; border-radius: 6px;
   background: #f3f3f3; color: #3b3b3b; border: 1px solid #c8c8c8;
-  box-shadow: 0 4px 16px rgba(0,0,0,.24); font-size: 13px; }
+  box-shadow: 0 4px 16px rgba(0,0,0,.24); font-size: var(--cv-font-control); }
 .dsh-code-viewer .cv-menu::-webkit-scrollbar { width: 10px; }
 .dsh-code-viewer .cv-menu::-webkit-scrollbar-thumb { background: #c1c1c1; border-radius: 5px;
   border: 2px solid #f3f3f3; }
 .dsh-code-viewer .cv-menu-head { display: flex; align-items: center; gap: 5px; height: 26px;
-  padding: 0 8px; color: #3b3b3b; font-size: 12.5px; font-weight: 600;
+  padding: 0 8px; color: #3b3b3b; font-size: var(--cv-font-control); font-weight: 600;
   white-space: nowrap; overflow: hidden; margin-bottom: 2px;
   border-bottom: 1px solid rgba(128,128,128,.18); }
 .dsh-code-viewer .cv-menu-head .cv-menu-icon { color: #8a8a8a; }
 .dsh-code-viewer .cv-menu-item { display: flex; align-items: center; gap: 5px; width: 100%;
   height: 22px; text-align: left; background: transparent; border: 0; cursor: pointer;
-  border-radius: 3px; color: inherit; font-size: 13px; padding: 0 8px;
+  border-radius: 3px; color: inherit; font-size: var(--cv-font-control); padding: 0 8px;
   white-space: nowrap; overflow: hidden; }
 .dsh-code-viewer .cv-menu-item:hover { background: #e4e6f1; }
 .dsh-code-viewer .cv-menu-item.cv-menu-selected { background: #dfe4f3; }
 .dsh-code-viewer .cv-menu-item:focus-visible { outline: 1px solid #0058bd; outline-offset: -1px; }
 .dsh-code-viewer .cv-menu-icon { flex: 0 0 16px; width: 16px; height: 16px; display: inline-flex;
-  align-items: center; justify-content: center; font-size: 11px; font-weight: 600;
+  align-items: center; justify-content: center; font-size: var(--cv-font-meta); font-weight: 600;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .dsh-code-viewer .cv-menu-label { overflow: hidden; text-overflow: ellipsis; }
 body[data-ds-dark-theme] .dsh-code-viewer .cv-menu { background: #252526; color: #cccccc;
@@ -94,7 +105,7 @@ body[data-ds-dark-theme] .dsh-code-viewer .cv-menu-item:hover { background: #2a2
 body[data-ds-dark-theme] .dsh-code-viewer .cv-menu-item.cv-menu-selected { background: #37373d; }
 body[data-ds-dark-theme] .dsh-code-viewer .cv-menu-item:focus-visible { outline-color: #007fd4; }
 .dsh-code-viewer .cv-button { background: transparent; border: 1px solid var(--dsw-alias-border-l2);
-  color: var(--dsw-alias-label-secondary); border-radius: 5px; padding: 2px 8px; font-size: 11px;
+  color: var(--dsw-alias-label-secondary); border-radius: 5px; padding: 2px 8px; font-size: var(--cv-font-meta);
   cursor: pointer; }
 .dsh-code-viewer .cv-button:hover { background: var(--dsw-alias-bg-layer-2); }
 .dsh-code-viewer .cv-main { display: flex; flex: 1 1 auto; min-height: 0; }
@@ -111,7 +122,7 @@ body[data-ds-dark-theme] .dsh-code-viewer .cm-editor.cm-focused .cm-selectionBac
   background-color: rgba(97, 175, 239, 0.45) !important;
 }
 .dsh-code-viewer .cv-refs { max-height: 30%; overflow: auto; border-top: 1px solid var(--dsw-alias-border-l1);
-  font-size: 12px; padding: 4px 0; }
+  font-size: var(--cv-font-meta); padding: 4px 0; }
 .dsh-code-viewer .cv-refs header { display: flex; justify-content: space-between; padding: 2px 10px;
   color: var(--dsw-alias-label-tertiary); }
 .dsh-code-viewer .cv-refs a { display: block; padding: 2px 10px; color: var(--dsw-alias-link);
@@ -119,7 +130,7 @@ body[data-ds-dark-theme] .dsh-code-viewer .cm-editor.cm-focused .cm-selectionBac
 .dsh-code-viewer .cv-refs a:hover { background: var(--dsw-alias-bg-layer-2); }
 .dsh-code-viewer .cv-tip { position: fixed; z-index: 1000; pointer-events: none; max-width: 640px; max-height: 50vh; overflow: auto;
   background: var(--dsw-alias-bg-layer-3); border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 0; padding: 4px 8px; font-size: 12px; line-height: 1.5;
+  border-radius: 0; padding: 4px 8px; font-size: var(--cv-font-meta); line-height: 1.5;
   color: var(--dsw-alias-label-primary); white-space: normal; box-shadow: none;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
 .dsh-code-viewer .cv-link { text-decoration: underline; text-decoration-thickness: 1px;
@@ -127,10 +138,10 @@ body[data-ds-dark-theme] .dsh-code-viewer .cm-editor.cm-focused .cm-selectionBac
 .dsh-code-viewer .cv-tip p { margin: 4px 0; white-space: pre-wrap; }
 .dsh-code-viewer .cv-tip hr { border: 0; border-top: 1px solid var(--dsw-alias-border-l2); margin: 6px 0; }
 .dsh-code-viewer .cv-tip code { font-family: var(--dsh-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-  font-size: 11.5px; background: var(--dsw-alias-bg-layer-2); border-radius: 2px; padding: 0 3px; }
+  font-size: var(--cv-font-code); background: var(--dsw-alias-bg-layer-2); border-radius: 2px; padding: 0 3px; }
 .dsh-code-viewer .cv-tip .cv-code { margin: 4px 0; padding: 0; background: transparent; overflow-x: auto;
   font-family: var(--dsh-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-  font-size: 12px; line-height: 1.45; white-space: pre; }
+  font-size: var(--cv-font-code); line-height: 1.45; white-space: pre; }
 /* No extra padding: the preview header already spaces children with its own
    gap; padding-right here used to double the space after the terminal. */
 .cv-term-host { display: inline-flex; align-items: center; justify-content: center;
@@ -144,17 +155,18 @@ body[data-ds-dark-theme] .dsh-code-viewer .cm-editor.cm-focused .cm-selectionBac
 /* Changed lines (host diff): added, modified, and a marker where lines were deleted. */
 .dsh-code-viewer .cm-chg-added,
 .dsh-code-viewer .chg-added {
-  background: color-mix(in srgb, var(--dsw-alias-state-success-primary, #3fb950) 14%, transparent); }
+  background: color-mix(in srgb, var(--dsw-alias-state-success-primary, #3fb950) 20%, transparent); }
 .dsh-code-viewer .cm-chg-modified,
 .dsh-code-viewer .chg-modified {
-  background: color-mix(in srgb, var(--dsw-alias-label-dimmed, #8a8f98) 16%, transparent); }
+  /* VS Code tints modified lines blue, not grey. */
+  background: color-mix(in srgb, var(--dsw-alias-state-business-primary, #1b81a8) 18%, transparent); }
 /* Changed lines tint their own line number and carry a bar on its left edge. */
 .dsh-code-viewer .cm-lineNumbers .cm-gutterElement.cm-chg-added-line {
   color: var(--dsw-alias-state-success-primary, #3fb950);
   box-shadow: inset 3px 0 0 var(--dsw-alias-state-success-primary, #3fb950); }
 .dsh-code-viewer .cm-lineNumbers .cm-gutterElement.cm-chg-modified-line {
-  color: var(--dsw-alias-label-dimmed, #8a8f98);
-  box-shadow: inset 3px 0 0 var(--dsw-alias-label-dimmed, #8a8f98); }
+  color: var(--dsw-alias-state-business-primary, #1b81a8);
+  box-shadow: inset 3px 0 0 var(--dsw-alias-state-business-primary, #1b81a8); }
 .dsh-code-viewer .cm-lineNumbers .cm-gutterElement.cm-chg-deleted-line {
   color: var(--dsw-alias-state-error-primary, #f85149);
   box-shadow: inset 0 -2px 0 var(--dsw-alias-state-error-primary, #f85149); }
@@ -166,7 +178,7 @@ body[data-ds-dark-theme] .dsh-code-viewer .cm-editor.cm-focused .cm-selectionBac
 .dsh-code-viewer .chg-deleted-bar { border-left: 3px solid var(--dsw-alias-state-error-primary, #f85149); }
 /* Changes tab: read-only source-control list. */
 .cv-changes { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0;
-  font-size: var(--dsh-content-font-size-secondary, 13px); color: var(--dsw-alias-label-primary); }
+  font-size: var(--cv-font-control); color: var(--dsw-alias-label-primary); }
 .cv-changes-toggle-all { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center;
   width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--dsw-radius-sm);
   background: transparent; color: var(--dsw-alias-label-tertiary); cursor: pointer; align-self: center; }
@@ -195,11 +207,26 @@ body[data-ds-dark-theme] .dsh-code-viewer .cm-editor.cm-focused .cm-selectionBac
   border: 0; border-radius: var(--dsw-radius-sm); background: transparent; color: inherit;
   font: inherit; text-align: left; cursor: pointer; }
 .cv-changes-menu-label { flex: 1 1 auto; }
-.cv-changes-menu-count { color: var(--dsw-alias-label-tertiary); font-size: var(--dsh-content-font-size-secondary, 13px); }
-.cv-changes-scope-count { color: var(--dsw-alias-label-tertiary); font-size: var(--dsh-content-font-size-secondary, 13px); }
+.cv-changes-menu-count { color: var(--dsw-alias-label-tertiary); font-size: var(--cv-font-meta); }
+.cv-changes-scope-count { color: var(--dsw-alias-label-tertiary); font-size: var(--cv-font-meta); }
 .cv-changes-menu-item:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .cv-changes-menu-current { color: var(--dsw-alias-link); font-weight: 600; }
-.cv-changes-commit-actions { position: relative; display: flex; flex: 0 0 auto; margin-left: auto; }
+.cv-changes-commit-actions { position: relative; display: flex; flex: 0 0 auto; align-items: center; gap: 6px; margin-left: auto; }
+.cv-changes-refresh { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px;
+  padding: 0; border: 0; border-radius: var(--dsw-radius-md); background: transparent;
+  color: var(--dsw-alias-label-tertiary); cursor: pointer; }
+.cv-changes-refresh:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+.cv-changes-refresh:disabled { opacity: .6; cursor: default; }
+.cv-changes-refresh svg { display: block; width: 16px; height: 16px; }
+/* Full-panel dim while a manual refresh runs, so the reload is visible. */
+.cv-changes-overlay { position: absolute; inset: 0; z-index: 30; display: flex;
+  align-items: center; justify-content: center; pointer-events: all;
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-1) 55%, transparent); }
+.cv-changes-spinner { width: 22px; height: 22px; border-radius: 50%;
+  border: 2px solid var(--dsw-alias-border-l2); border-top-color: var(--dsw-alias-state-business-primary);
+  animation: cv-spin .8s linear infinite; }
+.cv-changes-refresh-busy svg { animation: cv-spin .8s linear infinite; }
+@keyframes cv-spin { to { transform: rotate(360deg); } }
 .cv-changes-commit-main { height: 26px; padding: 0 10px; border-radius: var(--dsw-radius-md) 0 0 var(--dsw-radius-md);
   border: 1px solid var(--dsw-alias-border-l2); border-right: 0;
   background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary);
@@ -217,7 +244,7 @@ body[data-ds-dark-theme] .dsh-code-viewer .cm-editor.cm-focused .cm-selectionBac
   background: var(--dsw-alias-bg-layer-3, #2a2a2c); color: var(--dsw-alias-label-primary);
   border: 1px solid var(--dsw-alias-border-l3); border-left: 4px solid var(--cv-git-deleted, #c74e39);
   box-shadow: 0 16px 40px rgba(0, 0, 0, .45), 0 2px 8px rgba(0, 0, 0, .3);
-  font-size: var(--dsh-content-font-size, 14px); font-weight: 600; line-height: 1.5;
+  font-size: var(--cv-font-content); font-weight: 600; line-height: 1.5;
   animation: cv-toast-in .16s ease-out; }
 .cv-toast-ok { border-left-color: var(--cv-git-added, #81b88b);
   background: color-mix(in srgb, var(--cv-git-added, #81b88b) 10%, var(--dsw-alias-bg-layer-3, #2a2a2c)); }
@@ -279,7 +306,7 @@ body[data-ds-dark-theme] .dsh-code-viewer .cm-editor.cm-focused .cm-selectionBac
 .cv-changes-toggle-open svg { transform: rotate(90deg); }
 .cv-changes-open { display: flex; flex: 1 1 auto; align-items: center; gap: 8px; min-width: 0;
   padding: 0; text-align: left; }
-.cv-changes-status { flex: 0 0 auto; width: 15px; font-weight: 600; font-size: var(--dsh-content-font-size-secondary, 13px); text-align: center;
+.cv-changes-status { flex: 0 0 auto; width: 15px; font-weight: 600; font-size: var(--cv-font-meta); text-align: center;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .cv-changes-M { color: var(--cv-git-modified, #e2c08d); }
 .cv-changes-A { color: var(--cv-git-added, #81b88b); }
@@ -292,20 +319,20 @@ body[data-ds-dark-theme] .dsh-code-viewer .cm-editor.cm-focused .cm-selectionBac
 .cv-changes-copy:hover { background: var(--dsw-alias-bg-layer-2) !important; color: var(--dsw-alias-label-primary); }
 .cv-changes-copy:active { transform: scale(0.86); }
 .cv-changes-copy-done { color: var(--cv-git-added, #81b88b); }
-.cv-changes-add { color: var(--cv-git-added, #81b88b); font-size: var(--dsh-content-font-size-secondary, 13px); }
-.cv-changes-del { color: var(--cv-git-deleted, #c74e39); font-size: var(--dsh-content-font-size-secondary, 13px); }
+.cv-changes-add { color: var(--cv-git-added, #81b88b); font-size: var(--cv-font-meta); }
+.cv-changes-del { color: var(--cv-git-deleted, #c74e39); font-size: var(--cv-font-meta); }
 .cv-diff-inline { margin: 6px 0 0; padding: 0;
   font-family: var(--dsh-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-  font-size: var(--dsh-content-font-size-secondary, 13px); line-height: 1.6; }
+  font-size: var(--cv-font-code); line-height: 1.6; }
 .cv-diff-line { display: flex; align-items: flex-start; padding: 0 12px 0 0; }
 .cv-diff-num { flex: 0 0 56px; padding-right: 12px; text-align: right; color: var(--dsw-alias-label-tertiary);
-  font-size: var(--dsh-content-font-size-secondary, 13px);
+  font-size: var(--cv-font-meta);
   user-select: none; font-variant-numeric: tabular-nums; }
 .cv-diff-text { flex: 1 1 auto; min-width: 0; white-space: pre-wrap; word-break: break-word; }
 .cv-diff-add { background: color-mix(in srgb, var(--cv-git-added, #81b88b) 18%, transparent); }
 .cv-diff-del { background: color-mix(in srgb, var(--cv-git-deleted, #c74e39) 18%, transparent); }
 .cv-diff-hunk { color: var(--dsw-alias-label-tertiary); background: var(--dsw-alias-bg-layer-2); }
-.dsh-code-viewer .cv-empty { padding: 16px; color: var(--dsw-alias-label-tertiary); font-size: 12px; }
+.dsh-code-viewer .cv-empty { padding: 16px; color: var(--dsw-alias-label-tertiary); font-size: var(--cv-font-content); }
 `
 
 /** Syntax palette for both host themes. */
@@ -433,6 +460,312 @@ const CHANGES_KIND = 'code-changes'
 const MONACO_ID = '@local/dsh-code-viewer/monaco'
 
 /** Suffixes these renderers take over; everything else keeps the built-in view. */
+
+const de = {
+  outline: 'Gliederung',
+  terminal: 'Terminal',
+  references: 'Referenzen',
+  close: 'Schließen',
+  noReferences: 'Keine Referenzen',
+  noOutline: 'Keine Symbole',
+  noDefinition: 'Keine Definition',
+  loading: 'Wird geladen…',
+  emptyDirectory: 'Leerer Ordner',
+  hoverFailed: 'Hover nicht verfügbar',
+  searchFiles: 'Dateien suchen',
+  reload: 'Neu laden',
+  showHidden: 'Versteckte Dateien anzeigen',
+  changes: 'Änderungen',
+  filesChanged: 'Dateien geändert',
+  noChanges: 'Keine Änderungen',
+  notGitWorkspace: 'Dieser Arbeitsbereich ist kein Git-Repository',
+  unstaged: 'Nicht bereitgestellt',
+  staged: 'Bereitgestellt',
+  uncommitted: 'Nicht committet',
+  untracked: 'Nicht verfolgt',
+  copyDiff: 'Änderungen kopieren',
+  commitPlaceholder: 'Commit-Nachricht',
+  branchPlaceholder: 'Neuer Branchname',
+  commitAndPush: 'Committen und pushen',
+  commitOnly: 'Committen',
+  pushOnly: 'Pushen',
+  moreActions: 'Weitere Aktionen',
+  needMessage: 'Bitte zuerst eine Commit-Nachricht eingeben',
+  needBranch: 'Bitte zuerst einen Branchnamen eingeben',
+  commitDone: 'Committet',
+  committed: 'Committet',
+  pushed: 'Gepusht',
+  committedAndPushed: 'Committet und gepusht',
+  resizeTree: 'Ziehen zum Anpassen, Doppelklick zum Zurücksetzen',
+  commitFailed: 'Commit fehlgeschlagen',
+  needSelection: 'Mindestens eine Datei zum Committen auswählen',
+  expandAll: 'Alle Diffs ausklappen',
+  collapseAll: 'Alle Diffs einklappen',
+  expandDiff: 'Diff anzeigen',
+  collapseDiff: 'Diff ausblenden',
+  stateCreated: 'Erstellt',
+  stateAdded: 'Hinzugefügt',
+  stateDeleted: 'Gelöscht',
+  stateModified: 'Geändert',
+  hideHidden: 'Versteckte Dateien ausblenden',
+  gitManaged: 'Git-Status für geänderte Dateien',
+  noSession: 'Kein Sitzungsarbeitsbereich',
+}
+
+const es = {
+  outline: 'Esquema',
+  terminal: 'Terminal',
+  references: 'Referencias',
+  close: 'Cerrar',
+  noReferences: 'Sin referencias',
+  noOutline: 'Sin símbolos',
+  noDefinition: 'Sin definición',
+  loading: 'Cargando…',
+  emptyDirectory: 'Carpeta vacía',
+  hoverFailed: 'Hover no disponible',
+  searchFiles: 'Buscar archivos',
+  reload: 'Recargar',
+  showHidden: 'Mostrar archivos ocultos',
+  changes: 'Cambios',
+  filesChanged: 'archivos modificados',
+  noChanges: 'Sin cambios',
+  notGitWorkspace: 'Este espacio de trabajo no es un repositorio git',
+  unstaged: 'Sin preparar',
+  staged: 'Preparado',
+  uncommitted: 'Sin confirmar',
+  untracked: 'Sin seguimiento',
+  copyDiff: 'Copiar cambios',
+  commitPlaceholder: 'Mensaje de commit',
+  branchPlaceholder: 'Nombre de la nueva rama',
+  commitAndPush: 'Confirmar y subir',
+  commitOnly: 'Confirmar',
+  pushOnly: 'Subir',
+  moreActions: 'Más acciones',
+  needMessage: 'Introduce primero un mensaje de commit',
+  needBranch: 'Introduce primero un nombre de rama',
+  commitDone: 'Confirmado',
+  committed: 'Confirmado',
+  pushed: 'Subido',
+  committedAndPushed: 'Confirmado y subido',
+  resizeTree: 'Arrastra para redimensionar, doble clic para restablecer',
+  commitFailed: 'Error al confirmar',
+  needSelection: 'Selecciona al menos un archivo para confirmar',
+  expandAll: 'Expandir todos los diffs',
+  collapseAll: 'Contraer todos los diffs',
+  expandDiff: 'Mostrar diff',
+  collapseDiff: 'Ocultar diff',
+  stateCreated: 'Creado',
+  stateAdded: 'Añadido',
+  stateDeleted: 'Eliminado',
+  stateModified: 'Modificado',
+  hideHidden: 'Ocultar archivos ocultos',
+  gitManaged: 'Estado de git en archivos modificados',
+  noSession: 'Sin espacio de trabajo de sesión',
+}
+
+const fr = {
+  outline: 'Plan',
+  terminal: 'Terminal',
+  references: 'Références',
+  close: 'Fermer',
+  noReferences: 'Aucune référence',
+  noOutline: 'Aucun symbole',
+  noDefinition: 'Aucune définition',
+  loading: 'Chargement…',
+  emptyDirectory: 'Dossier vide',
+  hoverFailed: 'Survol indisponible',
+  searchFiles: 'Rechercher des fichiers',
+  reload: 'Recharger',
+  showHidden: 'Afficher les fichiers cachés',
+  changes: 'Modifications',
+  filesChanged: 'fichiers modifiés',
+  noChanges: 'Aucune modification',
+  notGitWorkspace: 'Cet espace de travail n’est pas un dépôt git',
+  unstaged: 'Non indexé',
+  staged: 'Indexé',
+  uncommitted: 'Non commité',
+  untracked: 'Non suivi',
+  copyDiff: 'Copier les modifications',
+  commitPlaceholder: 'Message de commit',
+  branchPlaceholder: 'Nom de la nouvelle branche',
+  commitAndPush: 'Committer et pousser',
+  commitOnly: 'Committer',
+  pushOnly: 'Pousser',
+  moreActions: 'Plus d’actions',
+  needMessage: 'Saisissez d’abord un message de commit',
+  needBranch: 'Saisissez d’abord un nom de branche',
+  commitDone: 'Commité',
+  committed: 'Commité',
+  pushed: 'Poussé',
+  committedAndPushed: 'Commité et poussé',
+  resizeTree: 'Glisser pour redimensionner, double-clic pour réinitialiser',
+  commitFailed: 'Échec du commit',
+  needSelection: 'Sélectionnez au moins un fichier à committer',
+  expandAll: 'Développer tous les diffs',
+  collapseAll: 'Réduire tous les diffs',
+  expandDiff: 'Afficher le diff',
+  collapseDiff: 'Masquer le diff',
+  stateCreated: 'Créé',
+  stateAdded: 'Ajouté',
+  stateDeleted: 'Supprimé',
+  stateModified: 'Modifié',
+  hideHidden: 'Masquer les fichiers cachés',
+  gitManaged: 'État git des fichiers modifiés',
+  noSession: 'Aucun espace de travail de session',
+}
+
+const ja = {
+  outline: 'アウトライン',
+  terminal: 'ターミナル',
+  references: '参照',
+  close: '閉じる',
+  noReferences: '参照なし',
+  noOutline: 'シンボルなし',
+  noDefinition: '定義なし',
+  loading: '読み込み中…',
+  emptyDirectory: '空のフォルダー',
+  hoverFailed: 'ホバーは利用できません',
+  searchFiles: 'ファイルを検索',
+  reload: '再読み込み',
+  showHidden: '隠しファイルを表示',
+  changes: '変更',
+  filesChanged: '個のファイルを変更',
+  noChanges: '変更なし',
+  notGitWorkspace: 'このワークスペースは git リポジトリではありません',
+  unstaged: 'ステージなし',
+  staged: 'ステージ済み',
+  uncommitted: '未コミット',
+  untracked: '未追跡',
+  copyDiff: '変更内容をコピー',
+  commitPlaceholder: 'コミットメッセージ',
+  branchPlaceholder: '新しいブランチ名',
+  commitAndPush: 'コミットしてプッシュ',
+  commitOnly: 'コミット',
+  pushOnly: 'プッシュ',
+  moreActions: 'その他の操作',
+  needMessage: '先にコミットメッセージを入力してください',
+  needBranch: '先にブランチ名を入力してください',
+  commitDone: 'コミットしました',
+  committed: 'コミットしました',
+  pushed: 'プッシュしました',
+  committedAndPushed: 'コミットしてプッシュしました',
+  resizeTree: 'ドラッグでサイズ変更、ダブルクリックでリセット',
+  commitFailed: 'コミットに失敗しました',
+  needSelection: 'コミットするファイルを1つ以上選択してください',
+  expandAll: 'すべての差分を展開',
+  collapseAll: 'すべての差分を折りたたむ',
+  expandDiff: '差分を表示',
+  collapseDiff: '差分を隠す',
+  stateCreated: '作成済み',
+  stateAdded: '追加済み',
+  stateDeleted: '削除済み',
+  stateModified: '変更済み',
+  hideHidden: '隠しファイルを隠す',
+  gitManaged: '変更ファイルの git 状態',
+  noSession: 'セッションのワークスペースがありません',
+}
+
+const pt = {
+  outline: 'Estrutura',
+  terminal: 'Terminal',
+  references: 'Referências',
+  close: 'Fechar',
+  noReferences: 'Sem referências',
+  noOutline: 'Sem símbolos',
+  noDefinition: 'Sem definição',
+  loading: 'Carregando…',
+  emptyDirectory: 'Pasta vazia',
+  hoverFailed: 'Hover indisponível',
+  searchFiles: 'Pesquisar arquivos',
+  reload: 'Recarregar',
+  showHidden: 'Mostrar arquivos ocultos',
+  changes: 'Alterações',
+  filesChanged: 'arquivos alterados',
+  noChanges: 'Sem alterações',
+  notGitWorkspace: 'Este espaço de trabalho não é um repositório git',
+  unstaged: 'Não preparado',
+  staged: 'Preparado',
+  uncommitted: 'Não commitado',
+  untracked: 'Não rastreado',
+  copyDiff: 'Copiar alterações',
+  commitPlaceholder: 'Mensagem de commit',
+  branchPlaceholder: 'Nome da nova branch',
+  commitAndPush: 'Commitar e enviar',
+  commitOnly: 'Commitar',
+  pushOnly: 'Enviar',
+  moreActions: 'Mais ações',
+  needMessage: 'Digite primeiro uma mensagem de commit',
+  needBranch: 'Digite primeiro um nome de branch',
+  commitDone: 'Commitado',
+  committed: 'Commitado',
+  pushed: 'Enviado',
+  committedAndPushed: 'Commitado e enviado',
+  resizeTree: 'Arraste para redimensionar, clique duplo para redefinir',
+  commitFailed: 'Falha no commit',
+  needSelection: 'Selecione pelo menos um arquivo para commitar',
+  expandAll: 'Expandir todos os diffs',
+  collapseAll: 'Recolher todos os diffs',
+  expandDiff: 'Mostrar diff',
+  collapseDiff: 'Ocultar diff',
+  stateCreated: 'Criado',
+  stateAdded: 'Adicionado',
+  stateDeleted: 'Excluído',
+  stateModified: 'Modificado',
+  hideHidden: 'Ocultar arquivos ocultos',
+  gitManaged: 'Status do git em arquivos alterados',
+  noSession: 'Sem espaço de trabalho de sessão',
+}
+
+const ru = {
+  outline: 'Структура',
+  terminal: 'Терминал',
+  references: 'Ссылки',
+  close: 'Закрыть',
+  noReferences: 'Нет ссылок',
+  noOutline: 'Нет символов',
+  noDefinition: 'Нет определения',
+  loading: 'Загрузка…',
+  emptyDirectory: 'Пустая папка',
+  hoverFailed: 'Подсказка недоступна',
+  searchFiles: 'Поиск файлов',
+  reload: 'Обновить',
+  showHidden: 'Показать скрытые файлы',
+  changes: 'Изменения',
+  filesChanged: 'файлов изменено',
+  noChanges: 'Нет изменений',
+  notGitWorkspace: 'Этот рабочий каталог не является git-репозиторием',
+  unstaged: 'Не проиндексировано',
+  staged: 'Проиндексировано',
+  uncommitted: 'Не закоммичено',
+  untracked: 'Не отслеживается',
+  copyDiff: 'Скопировать изменения',
+  commitPlaceholder: 'Сообщение коммита',
+  branchPlaceholder: 'Имя новой ветки',
+  commitAndPush: 'Закоммитить и отправить',
+  commitOnly: 'Закоммитить',
+  pushOnly: 'Отправить',
+  moreActions: 'Другие действия',
+  needMessage: 'Сначала введите сообщение коммита',
+  needBranch: 'Сначала введите имя ветки',
+  commitDone: 'Закоммичено',
+  committed: 'Закоммичено',
+  pushed: 'Отправлено',
+  committedAndPushed: 'Закоммичено и отправлено',
+  resizeTree: 'Перетащите для изменения размера, двойной щелчок — сброс',
+  commitFailed: 'Не удалось закоммитить',
+  needSelection: 'Выберите хотя бы один файл для коммита',
+  expandAll: 'Развернуть все диффы',
+  collapseAll: 'Свернуть все диффы',
+  expandDiff: 'Показать дифф',
+  collapseDiff: 'Скрыть дифф',
+  stateCreated: 'Создан',
+  stateAdded: 'Добавлен',
+  stateDeleted: 'Удалён',
+  stateModified: 'Изменён',
+  hideHidden: 'Скрыть скрытые файлы',
+  gitManaged: 'Статус git для изменённых файлов',
+  noSession: 'Нет рабочего каталога сессии',
+}
 const EXTENSIONS = ['ts', 'tsx', 'js', 'py', 'java']
 
 /**
@@ -479,7 +812,7 @@ export function createPlugin(React, ReactDOM, primitives) {
     inject: ['documentPreviews', 'slots', 'locale', 'sidebarRight', 'sidebarRightTabs'],
     apply(ctx) {
       console.info('[dsh-code-viewer] apply start (bundle v2, commit uses mode+client)')
-      ctx.effect(() => ctx.locale.register(NS, { en, zh }), 'code-viewer: dictionaries')
+      ctx.effect(() => ctx.locale.register(NS, { en, zh, de, es, fr, ja, pt, ru }), 'code-viewer: dictionaries')
 
       const style = document.createElement('style')
       style.dataset.codeViewer = ''
