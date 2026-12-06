@@ -24,7 +24,7 @@ import { execFile } from 'node:child_process'
 import { tmpdir, userInfo } from 'node:os'
 import { readFile, rm, stat } from 'node:fs/promises'
 import { promisify } from 'node:util'
-import { extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
+import { dirname, extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const execFileAsync = promisify(execFile)
@@ -33,7 +33,10 @@ const execFileAsync = promisify(execFile)
 export const name = 'code-viewer'
 
 /** Route carrier, trust fence, the LSP seam, session agents, and directory truth. */
-export const inject = ['webServer', 'connection', 'lsp', 'sessions', 'sessionQuery', 'workingDirectory', 'clientModules']
+export const inject = ['webServer', 'connection', 'sessions', 'sessionQuery', 'workingDirectory', 'clientModules']
+
+/** @type {object | null} the host's LSP service, when the profile mounts one. */
+let lspService = null
 
 /** Every route lives under this prefix. */
 const PREFIX = '/plugin/code-viewer'
@@ -352,13 +355,19 @@ async function revealFileOf(ctx, params, signal) {
   const filePath = params.get('filePath')
   if (sessionId === undefined) throw new BadRequest('parameter "sessionId" is required')
   if (filePath === undefined) throw new BadRequest('parameter "filePath" is required')
-  if (process.platform !== 'darwin') return { ok: false, reason: 'unsupported' }
   const { workspaceRoot } = await workspaceOf(ctx, sessionId, signal)
   const absolutePath = resolve(workspaceRoot, filePath)
   const relativePath = relative(workspaceRoot, absolutePath)
   if (relativePath.startsWith('..') || isAbsolute(relativePath)) throw new BadRequest('path escapes the workspace')
+  // Each platform has its own "show this file" call; keep argv arrays (no shell).
+  const platform = process.platform
+  const argv = platform === 'darwin'
+    ? ['open', ['-R', absolutePath]]
+    : platform === 'win32'
+      ? ['explorer.exe', [`/select,${absolutePath}`]]
+      : ['xdg-open', [dirname(absolutePath)]]
   try {
-    await execFileAsync('open', ['-R', absolutePath], { signal, timeout: 10000 })
+    await execFileAsync(argv[0], argv[1], { signal, timeout: 10000 })
     return { ok: true }
   } catch (error) {
     return { ok: false, reason: error instanceof Error ? error.message : String(error) }
@@ -835,9 +844,9 @@ async function navigate(ctx, params, signal) {
     throw new BadRequest(`operation must be one of ${[...NAVIGATION_OPERATIONS].join(', ')}`)
   }
 
-  if (ctx.lsp === undefined) throw new Unavailable('no language server is mounted')
+  if (lspService === null) throw new Unavailable('no language server is mounted')
   const { workspaceRoot } = await workspaceOf(ctx, sessionId, signal)
-  const result = await ctx.lsp.query({
+  const result = await lspService.query({
     operation,
     filePath,
     position: { line: line - 1, character: character - 1 },
@@ -864,9 +873,9 @@ async function navigate(ctx, params, signal) {
  */
 async function hover(ctx, params, signal) {
   const { sessionId, filePath, line, character } = cursorOf(params)
-  if (ctx.lsp === undefined) throw new Unavailable('no language server is mounted')
+  if (lspService === null) throw new Unavailable('no language server is mounted')
   const { workspaceRoot } = await workspaceOf(ctx, sessionId, signal)
-  const result = await ctx.lsp.query({
+  const result = await lspService.query({
     operation: 'hover',
     filePath,
     position: { line: line - 1, character: character - 1 },
@@ -887,6 +896,15 @@ async function hover(ctx, params, signal) {
 export function apply(ctx) {
   // The LLM service is optional: a child scope acquires it for semantic commit
   // subjects without gating the plugin when the composition has none.
+  // LSP is optional: a profile without the lsp plugins still gets editors, the
+  // file tree, and source control, and only navigation degrades.
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['lsp'], (scoped) => {
+      lspService = scoped.lsp
+      scoped.effect(() => () => { lspService = null }, 'code-viewer: lsp')
+    })
+  }
+
   if (typeof ctx.inject === 'function') {
     ctx.inject(['llm'], (scoped) => {
       llmService = scoped.llm
@@ -950,7 +968,7 @@ export function apply(ctx) {
         ok: true,
         operations: [...NAVIGATION_OPERATIONS],
         hover: true,
-        lsp: ctx.lsp !== undefined,
+        lsp: lspService !== null,
         renderers: ['CodeMirror', 'Monaco'],
       })
     },
