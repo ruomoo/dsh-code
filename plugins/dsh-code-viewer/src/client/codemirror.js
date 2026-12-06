@@ -244,7 +244,7 @@ const hoverLinkField = StateField.define({
   provide: field => EditorView.decorations.from(field),
 })
 
-export function createEditor({ text, wrap, language, onClick, onHover, onSelection }) {
+export function createEditor({ text, wrap, language, onClick, onHover, onSelection, onSelect }) {
   /** Last pointer position inside the editor, used when a modifier is pressed without moving. */
   let pointer = null
   /** True while a mouse button is down; hover must not fire mid gesture. */
@@ -271,7 +271,31 @@ export function createEditor({ text, wrap, language, onClick, onHover, onSelecti
     theme,
     EditorView.updateListener.of((update) => {
       if (!update.selectionSet && !update.docChanged) return
-      onSelection?.(update.state.selection.main.head)
+      const selection = update.state.selection.main
+      onSelection?.(selection.head)
+      if (onSelect === undefined) return
+      if (selection.empty) {
+        onSelect(null)
+        return
+      }
+      const coords = update.view.coordsAtPos(selection.to)
+      if (coords === null) {
+        onSelect(null)
+        return
+      }
+      const fromLine = update.state.doc.lineAt(selection.from).number
+      const endLine = update.state.doc.lineAt(selection.to)
+      // A selection that stops at a line start does not really include that line.
+      const toLine = selection.to === endLine.from && endLine.number > fromLine
+        ? endLine.number - 1
+        : endLine.number
+      onSelect({
+        text: update.state.sliceDoc(selection.from, selection.to).replace(/\s+$/, ''),
+        fromLine,
+        toLine,
+        x: coords.left,
+        y: coords.bottom,
+      })
     }),
     hoverLinkField,
     changeField,

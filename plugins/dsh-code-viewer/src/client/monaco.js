@@ -165,7 +165,7 @@ function codeFontSize() {
   return Math.max(Math.max(10, Math.min(16, base)) + 1, content - 2)
 }
 
-export async function createMonacoEngine({ text, suffix, wrap, onClick, onHover, onSelection }) {
+export async function createMonacoEngine({ text, suffix, wrap, onClick, onHover, onSelection, onSelect }) {
   const monaco = await loadMonaco()
   const container = document.createElement('div')
   // Monaco sizes its editor from the host element; in the preview's flex column
@@ -310,6 +310,31 @@ export async function createMonacoEngine({ text, suffix, wrap, onClick, onHover,
   editor.onDidChangeCursorSelection(() => {
     const offset = model.getOffsetAt(editor.getPosition())
     onSelection?.(offset)
+    if (onSelect === undefined) return
+    const selection = editor.getSelection()
+    if (selection === null || selection.isEmpty()) {
+      onSelect(null)
+      return
+    }
+    const point = editor.getScrolledVisiblePosition({
+      lineNumber: selection.endLineNumber,
+      column: selection.endColumn,
+    })
+    const box = container.getBoundingClientRect()
+    if (point === null || point === undefined) {
+      onSelect(null)
+      return
+    }
+    const toLine = selection.endColumn === 1 && selection.endLineNumber > selection.startLineNumber
+      ? selection.endLineNumber - 1
+      : selection.endLineNumber
+    onSelect({
+      text: model.getValueInRange(selection).replace(/\s+$/, ''),
+      fromLine: selection.startLineNumber,
+      toLine,
+      x: box.left + point.left,
+      y: box.top + point.top + point.height,
+    })
   })
 
   let rendered = text.length

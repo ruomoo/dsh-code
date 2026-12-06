@@ -77,6 +77,7 @@ export function createCodeView(createEngine, ctx, rendererLabels = []) {
     const terminalRoots = useRef(null)
     const [crumbsMounted, setCrumbsMounted] = useState(false)
     const [tip, setTip] = useState(null)
+    const [selected, setSelected] = useState(null)
     const [refs, setRefs] = useState(null)
     const [outline, setOutline] = useState([])
     const [menu, setMenu] = useState(null)
@@ -334,6 +335,7 @@ export function createCodeView(createEngine, ctx, rendererLabels = []) {
         language: languageFor(suffix),
         wrap,
         onClick,
+        onSelect: (next) => setSelected(next),
         onHover: (cursor, event) => {
           window.clearTimeout(timer.current)
           if (target === null) return
@@ -491,6 +493,31 @@ export function createCodeView(createEngine, ctx, rendererLabels = []) {
               )}
           </MenuShell>
         )}
+        {selected === null || typeof props.inputActions?.insertQuote !== 'function'
+          ? null
+          : (
+            <button
+              type="button"
+              className="cv-add-chat"
+              style={{
+                left: `${Math.max(8, Math.min(selected.x, window.innerWidth - 170))}px`,
+                top: `${Math.max(8, selected.y + 6)}px`,
+              }}
+              onMouseDown={event => event.preventDefault()}
+              onClick={() => {
+                // Source first: the host serializes only the quote text, so the
+                // file and line range must live inside it to reach the model.
+                const source = target === null
+                  ? null
+                  : `${target.path}:${selected.fromLine}-${selected.toLine}`
+                const text = source === null ? selected.text : `${source}\n${selected.text}`
+                if (props.inputActions.insertQuote(text) !== true) return
+                setSelected(null)
+              }}
+            >
+              {t('addToChat')}
+            </button>
+            )}
         {tip === null ? null : <HoverTip tip={tip} />}
       </div>
     )

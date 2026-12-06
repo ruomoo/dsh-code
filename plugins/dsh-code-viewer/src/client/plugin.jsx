@@ -344,6 +344,12 @@ body:not([data-ds-dark-theme]) .cv-changes-row:hover {
 .cv-diff-add { background: color-mix(in srgb, var(--cv-git-added, #81b88b) 18%, transparent); }
 .cv-diff-del { background: color-mix(in srgb, var(--cv-git-deleted, #c74e39) 18%, transparent); }
 .cv-diff-hunk { color: var(--dsw-alias-label-tertiary); background: var(--dsw-alias-bg-layer-2); }
+.cv-add-chat { position: fixed; z-index: 1002; display: inline-flex; align-items: center;
+  height: 26px; padding: 0 10px; border-radius: var(--dsw-radius-md);
+  border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-3);
+  color: var(--dsw-alias-label-primary); font-size: var(--cv-font-meta); font-weight: 600;
+  box-shadow: var(--dsw-elevation-prominent); cursor: pointer; }
+.cv-add-chat:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .dsh-code-viewer .cv-empty { padding: 16px; color: var(--dsw-alias-label-tertiary); font-size: var(--cv-font-content); }
 `
 
@@ -376,6 +382,7 @@ const en = {
   showHidden: 'Show hidden files',
   changes: 'Changes',
   changesGuide: 'Review the workspace changes before committing',
+  addToChat: 'Add to chat',
   filesChanged: 'files changed',
   noChanges: 'No changes',
   notGitWorkspace: 'This workspace is not a git repository',
@@ -439,6 +446,7 @@ const zh = {
   showHidden: '显示隐藏文件',
   changes: '变更',
   changesGuide: '查看工作区未提交的变更',
+  addToChat: '添加到对话',
   filesChanged: '个文件已更改',
   noChanges: '没有变更',
   notGitWorkspace: '当前工作区不是 git 仓库',
@@ -524,6 +532,7 @@ const de = {
   showHidden: 'Versteckte Dateien anzeigen',
   changes: 'Änderungen',
   changesGuide: 'Nicht committete Änderungen im Arbeitsbereich ansehen',
+  addToChat: 'Zum Chat hinzufügen',
   filesChanged: 'Dateien geändert',
   noChanges: 'Keine Änderungen',
   notGitWorkspace: 'Dieser Arbeitsbereich ist kein Git-Repository',
@@ -587,6 +596,7 @@ const es = {
   showHidden: 'Mostrar archivos ocultos',
   changes: 'Cambios',
   changesGuide: 'Revisa los cambios sin confirmar del espacio de trabajo',
+  addToChat: 'Añadir al chat',
   filesChanged: 'archivos modificados',
   noChanges: 'Sin cambios',
   notGitWorkspace: 'Este espacio de trabajo no es un repositorio git',
@@ -650,6 +660,7 @@ const fr = {
   showHidden: 'Afficher les fichiers cachés',
   changes: 'Modifications',
   changesGuide: 'Examiner les modifications non commitées de l’espace de travail',
+  addToChat: 'Ajouter au chat',
   filesChanged: 'fichiers modifiés',
   noChanges: 'Aucune modification',
   notGitWorkspace: 'Cet espace de travail n’est pas un dépôt git',
@@ -713,6 +724,7 @@ const ja = {
   showHidden: '隠しファイルを表示',
   changes: '変更',
   changesGuide: 'ワークスペースの未コミットの変更を確認',
+  addToChat: 'チャットに追加',
   filesChanged: '個のファイルを変更',
   noChanges: '変更なし',
   notGitWorkspace: 'このワークスペースは git リポジトリではありません',
@@ -776,6 +788,7 @@ const pt = {
   showHidden: 'Mostrar arquivos ocultos',
   changes: 'Alterações',
   changesGuide: 'Revisar as alterações não commitadas do espaço de trabalho',
+  addToChat: 'Adicionar ao chat',
   filesChanged: 'arquivos alterados',
   noChanges: 'Sem alterações',
   notGitWorkspace: 'Este espaço de trabalho não é um repositório git',
@@ -839,6 +852,7 @@ const ru = {
   showHidden: 'Показать скрытые файлы',
   changes: 'Изменения',
   changesGuide: 'Просмотр незакоммиченных изменений рабочей области',
+  addToChat: 'Добавить в чат',
   filesChanged: 'файлов изменено',
   noChanges: 'Нет изменений',
   notGitWorkspace: 'Этот рабочий каталог не является git-репозиторием',
