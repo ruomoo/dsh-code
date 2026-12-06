@@ -128,8 +128,8 @@ export function FileTree({
                     onToggle(entry.path)
                     return
                   }
-                  // The second click of a double-click also fires click; ignore it
-                  // and let onDoubleClick promote the tab to permanent.
+                  // The second click of a double click is ignored; onDoubleClick
+                  // then pins the already-opened file permanently.
                   if (event.detail >= 2) return
                   onOpen(entry.path, 'preview')
                 }}

@@ -27,18 +27,16 @@ function ensureStyle() {
 /** Repaint the injected rules for the current marker. */
 function render() {
   const style = ensureStyle()
+  // Italic + slightly dimmed, like VS Code's preview tab. A trailing dot was
+  // clipped by the tab chip's padding, and an italic title is unmistakable.
   style.textContent = markedId === null
     ? ''
-    : `[data-dockkit-tab="${markedId}"] [data-dockkit-tab-title]::after {
-        content: '';
-        display: inline-block;
-        width: 6px;
-        height: 6px;
-        margin-left: 5px;
-        border-radius: 50%;
-        background: currentColor;
-        opacity: 0.45;
-        vertical-align: middle;
+    : `[data-dockkit-tab="${markedId}"] [data-dockkit-tab-title] {
+        font-style: italic;
+        opacity: 0.72;
+      }
+      [data-dockkit-tab="${markedId}"] [data-dockkit-tab-title]:hover {
+        opacity: 1;
       }`
 }
 

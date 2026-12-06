@@ -357,7 +357,7 @@ export function createFilesPanel({ ctx, page = false }) {
       node.scrollIntoView({ block: 'nearest' })
     }, [expanded, rootEntries, info])
 
-    const onOpen = useCallback((path, mode) => {
+    const onOpen = useCallback((path, mode = 'preview') => {
       if (sessionId === null) return
       const address = fileAddress(sessionId, path)
       // Host navigator input supplies onOpen(address); prefer it so we stay in-pane.
@@ -370,8 +370,9 @@ export function createFilesPanel({ ctx, page = false }) {
       const placement = page && panel?.isFloating !== true && typeof panel?.id === 'string'
         ? { paneId: panel.id }
         : {}
-      openFile(ctx.sidebarRight, address, mode, placement, sessionId ?? '')
-      setPreviewPath(mode === 'preview' ? path : (currentPreview(sessionId ?? '') === address ? path : null))
+      // Single click opens temporary; double click pins the tab permanently.
+      const result = openFile(ctx.sidebarRight, address, mode, placement, sessionId ?? '')
+      setPreviewPath(result === 'preview' ? path : null)
     }, [ctx.sidebarRight, info?.panel, page, props.onOpen, sessionId])
 
     const filtered = query.trim().length === 0

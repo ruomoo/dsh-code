@@ -13,18 +13,25 @@
 import { clearTemporaryTab, markTemporaryTab } from './tab-marks.js'
 
 /**
- * Address currently opened as a single-click preview, per workspace.
- *
- * Keyed by session: replacing a tab is a per-pane act, and two sessions may show
- * the same relative path, so a single global would let one session's click
- * replace a tab opened from another.
+ * Per-session open state: the single temporary address, plus the addresses the
+ * user pinned as permanent. Clicking one file cycles temp → permanent → temp.
  */
-const previewBySession = new Map()
+const stateBySession = new Map()
 
-/** Clear preview tracking when the user pins the file with a double-click. */
+/** @returns {{ preview: string | null, permanent: Set<string> }} that session's state. */
+function stateOf(sessionId) {
+  let state = stateBySession.get(sessionId)
+  if (state === undefined) {
+    state = { preview: null, permanent: new Set() }
+    stateBySession.set(sessionId, state)
+  }
+  return state
+}
+
+/** Clear preview tracking when a file is pinned permanently. */
 export function clearPreview(address) {
-  for (const [session, tracked] of previewBySession) {
-    if (tracked === address) previewBySession.delete(session)
+  for (const state of stateBySession.values()) {
+    if (state.preview === address) state.preview = null
   }
 }
 
@@ -33,7 +40,46 @@ export function clearPreview(address) {
  * @returns {string | null} the live preview address of that session.
  */
 export function currentPreview(sessionId) {
-  return previewBySession.get(sessionId) ?? null
+  return stateBySession.get(sessionId)?.preview ?? null
+}
+
+/**
+ * Close the tab showing one address, when the host exposes a close call.
+ * @param {object} sidebarRight - the sidebar face.
+ * @param {string} sessionId - session that owns the tab.
+ * @param {string} address - resource address of the tab to close.
+ */
+function closeTabOf(sidebarRight, sessionId, address) {
+  // The sidebar face exposes `closeIn(sessionId, tabId)`; `closeTab` only exists
+  // on the per-pane actions object, so prefer the session-scoped call.
+  const closeIn = sidebarRight?.closeIn
+  const close = sidebarRight?.closeTab
+  let tabId = null
+  try {
+    const tabs = sidebarRight.tabsIn?.(sessionId) ?? []
+    tabId = tabs.find(tab => tab.contentId === address || tab.address === address)?.id ?? null
+  } catch {
+    tabId = null
+  }
+  if (tabId === null) return
+  if (typeof closeIn === 'function') {
+    try {
+      closeIn.call(sidebarRight, sessionId, tabId)
+      return
+    } catch {
+      // Fall through to the pane-scoped close below.
+    }
+  }
+  if (typeof close !== 'function') return
+  try {
+    close.call(sidebarRight, tabId)
+  } catch {
+    try {
+      close.call(sidebarRight, sessionId, tabId)
+    } catch {
+      // Closing is best effort: a refused close just leaves the old tab behind.
+    }
+  }
 }
 
 /**
@@ -44,37 +90,30 @@ export function currentPreview(sessionId) {
  * @param {object} [placement] - optional `{ paneId }` for the files page.
  */
 export function openFile(sidebarRight, address, mode, placement = {}, sessionId = '') {
-  if (typeof sidebarRight?.openResource !== 'function') return
-  const previewAddress = previewBySession.get(sessionId) ?? null
+  if (typeof sidebarRight?.openResource !== 'function') return 'permanent'
+  const state = stateOf(sessionId)
 
+  // Double click pins the file: from then on clicks never demote it.
   if (mode === 'permanent') {
-    sidebarRight.openResource(address, {
-      revealIfOpened: true,
-      ...placement,
-    })
-    clearPreview(address)
+    state.permanent.add(address)
+    if (state.preview === address) state.preview = null
     clearTemporaryTab()
-    return
+    sidebarRight.openResource(address, { revealIfOpened: true, ...placement })
+    return 'permanent'
   }
 
-  // Preview: reuse the previous preview strip slot when one exists and is still
-  // the focused document; otherwise open (or reveal) normally and remember it.
-  if (previewAddress !== null && previewAddress !== address) {
-    try {
-      sidebarRight.openResource(previewAddress, { revealIfOpened: true })
-      sidebarRight.openResource(address, { replaceTab: true, revealIfOpened: true })
-      previewBySession.set(sessionId, address)
-      markTemporaryTab(sidebarRight, sessionId, address)
-      return
-    } catch {
-      // Fall through to a plain open when replace is refused.
-    }
+  // A pinned tab keeps its state on a single click.
+  if (state.permanent.has(address)) {
+    sidebarRight.openResource(address, { revealIfOpened: true, ...placement })
+    return 'permanent'
   }
 
-  sidebarRight.openResource(address, {
-    revealIfOpened: true,
-    ...placement,
-  })
-  previewBySession.set(sessionId, address)
+  // Temporary opens replace each other; the same file is simply refocused.
+  if (state.preview !== null && state.preview !== address) {
+    closeTabOf(sidebarRight, sessionId, state.preview)
+  }
+  state.preview = address
+  sidebarRight.openResource(address, { revealIfOpened: true, ...placement })
   markTemporaryTab(sidebarRight, sessionId, address)
+  return 'preview'
 }
