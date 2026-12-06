@@ -84,6 +84,20 @@ function isDark() {
  * @param {string} fallback - color used when the token is missing or invalid.
  * @returns {string} a concrete rgb()/hex color.
  */
+/** Normalize any CSS color to the #rrggbb form Monaco's parser accepts. */
+function hexColor(value, fallback) {
+  if (typeof value !== 'string' || value.length === 0) return fallback
+  const probe = document.createElement('span')
+  probe.style.display = 'none'
+  probe.style.color = value
+  document.body.appendChild(probe)
+  const computed = getComputedStyle(probe).color
+  probe.remove()
+  const match = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(computed)
+  if (match === null) return fallback
+  return `#${[1, 2, 3].map(index => Number(match[index]).toString(16).padStart(2, '0')).join('')}`
+}
+
 function resolveColor(token, fallback) {
   const raw = getComputedStyle(document.body).getPropertyValue(token).trim()
   if (raw === '') return fallback
@@ -112,8 +126,23 @@ function themeFor(monaco, dark) {
     colors: {
       // Only host-derived colors are set: inherited theme colors are always valid,
       // while Monaco rejects keywords like `transparent`.
-      'editor.background': resolveColor('--dsw-alias-bg-document-preview', dark ? '#151517' : '#ffffff'),
-      'editor.foreground': resolveColor('--dsw-alias-label-document-preview', dark ? '#d4d4d4' : '#1f1f1f'),
+      // Light mode sits on the white card layer, like the host's own surfaces;
+      // dark mode keeps the document-preview tone.
+      // Monaco rejects shorthand hex such as `#fff`, so normalize every value.
+      'editor.background': hexColor(
+        dark
+          ? resolveColor('--dsw-alias-bg-document-preview', '#151517')
+          : resolveColor('--dsw-alias-bg-layer-1', '#ffffff'),
+        dark ? '#151517' : '#ffffff',
+      ),
+      'editor.foreground': hexColor(
+        resolveColor('--dsw-alias-label-document-preview', dark ? '#d4d4d4' : '#1f1f1f'),
+        dark ? '#d4d4d4' : '#1f1f1f',
+      ),
+      // Monaco needs literal alpha colours; keep the slider readable on our surface.
+      'scrollbarSlider.background': dark ? '#ffffff26' : '#1b1b1d2e',
+      'scrollbarSlider.hoverBackground': dark ? '#ffffff40' : '#1b1b1d4d',
+      'scrollbarSlider.activeBackground': dark ? '#ffffff59' : '#1b1b1d66',
     },
   })
   return id

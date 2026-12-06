@@ -75,51 +75,56 @@ body, .dsh-code-viewer, .cv-files, .cv-changes {
    translucent one over code), 22px rows, and a 13px label. */
 .dsh-code-viewer .cv-menu { position: fixed; z-index: 1001; min-width: 260px; max-width: 560px;
   max-height: 55vh; overflow: auto; padding: 4px; border-radius: 6px;
-  background: #f3f3f3; color: #3b3b3b; border: 1px solid #c8c8c8;
-  box-shadow: 0 4px 16px rgba(0,0,0,.24); font-size: var(--cv-font-control); }
+  background: var(--dsw-alias-bg-layer-3); color: var(--dsw-alias-label-primary);
+  border: 1px solid var(--dsw-alias-border-l2);
+  box-shadow: var(--dsw-elevation-prominent); font-size: var(--cv-font-control); }
 .dsh-code-viewer .cv-menu::-webkit-scrollbar { width: 10px; }
-.dsh-code-viewer .cv-menu::-webkit-scrollbar-thumb { background: #c1c1c1; border-radius: 5px;
-  border: 2px solid #f3f3f3; }
+.dsh-code-viewer .cv-menu::-webkit-scrollbar-thumb { background: var(--dsw-alias-border-l2); border-radius: 5px;
+  border: 2px solid var(--dsw-alias-bg-layer-3); }
 .dsh-code-viewer .cv-menu-head { display: flex; align-items: center; gap: 5px; height: 26px;
-  padding: 0 8px; color: #3b3b3b; font-size: var(--cv-font-control); font-weight: 600;
+  padding: 0 8px; color: var(--dsw-alias-label-primary); font-size: var(--cv-font-control); font-weight: 600;
   white-space: nowrap; overflow: hidden; margin-bottom: 2px;
-  border-bottom: 1px solid rgba(128,128,128,.18); }
-.dsh-code-viewer .cv-menu-head .cv-menu-icon { color: #8a8a8a; }
+  border-bottom: 1px solid var(--dsw-alias-border-l1); }
+.dsh-code-viewer .cv-menu-head .cv-menu-icon { color: var(--dsw-alias-label-tertiary); }
 .dsh-code-viewer .cv-menu-item { display: flex; align-items: center; gap: 5px; width: 100%;
   height: 22px; text-align: left; background: transparent; border: 0; cursor: pointer;
   border-radius: 3px; color: inherit; font-size: var(--cv-font-control); padding: 0 8px;
   white-space: nowrap; overflow: hidden; }
-.dsh-code-viewer .cv-menu-item:hover { background: #e4e6f1; }
-.dsh-code-viewer .cv-menu-item.cv-menu-selected { background: #dfe4f3; }
-.dsh-code-viewer .cv-menu-item:focus-visible { outline: 1px solid #0058bd; outline-offset: -1px; }
+.dsh-code-viewer .cv-menu-item:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.dsh-code-viewer .cv-menu-item.cv-menu-selected { background: var(--dsw-alias-interactive-bg-active); }
+.dsh-code-viewer .cv-menu-item:focus-visible { outline: 1px solid var(--dsw-alias-state-business-primary); outline-offset: -1px; }
 .dsh-code-viewer .cv-menu-icon { flex: 0 0 16px; width: 16px; height: 16px; display: inline-flex;
   align-items: center; justify-content: center; font-size: var(--cv-font-meta); font-weight: 600;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .dsh-code-viewer .cv-menu-label { overflow: hidden; text-overflow: ellipsis; }
-body[data-ds-dark-theme] .dsh-code-viewer .cv-menu { background: #252526; color: #cccccc;
-  border-color: #454545; box-shadow: 0 4px 16px rgba(0,0,0,.5); }
-body[data-ds-dark-theme] .dsh-code-viewer .cv-menu::-webkit-scrollbar-thumb { background: #424242;
-  border-color: #252526; }
-body[data-ds-dark-theme] .dsh-code-viewer .cv-menu-head { color: #cccccc; }
-body[data-ds-dark-theme] .dsh-code-viewer .cv-menu-item:hover { background: #2a2d2e; }
-body[data-ds-dark-theme] .dsh-code-viewer .cv-menu-item.cv-menu-selected { background: #37373d; }
-body[data-ds-dark-theme] .dsh-code-viewer .cv-menu-item:focus-visible { outline-color: #007fd4; }
 .dsh-code-viewer .cv-button { background: transparent; border: 1px solid var(--dsw-alias-border-l2);
   color: var(--dsw-alias-label-secondary); border-radius: 5px; padding: 2px 8px; font-size: var(--cv-font-meta);
   cursor: pointer; }
 .dsh-code-viewer .cv-button:hover { background: var(--dsw-alias-bg-layer-2); }
 .dsh-code-viewer .cv-main { display: flex; flex: 1 1 auto; min-height: 0; }
 .dsh-code-viewer .cv-editor { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: hidden; }
+/* Light mode reads on the white card layer; dark mode keeps the preview tone.
+   The whole pane goes white so the gaps around the cards match the code area. */
+body:not([data-ds-dark-theme]) .dsh-code-viewer {
+  background: var(--dsw-alias-bg-layer-1, #ffffff); }
+body:not([data-ds-dark-theme]) .dsh-code-viewer .cv-editor {
+  background: var(--dsw-alias-bg-layer-1, #ffffff); }
 .dsh-code-viewer .cv-editor .cm-editor { flex: 1 1 auto; height: 100%; min-height: 0; }
+/* Scrollbars need their own contrast: the default thumb vanishes on our surface. */
+.dsh-code-viewer .cm-scroller::-webkit-scrollbar { width: 10px; height: 10px; }
+.dsh-code-viewer .cm-scroller::-webkit-scrollbar-track { background: transparent; }
+.dsh-code-viewer .cm-scroller::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--dsw-alias-label-primary, #1b1b1d) 24%, transparent);
+  border-radius: 5px; border: 2px solid transparent; background-clip: padding-box; }
+.dsh-code-viewer .cm-scroller::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--dsw-alias-label-primary, #1b1b1d) 38%, transparent);
+  background-clip: padding-box; }
+.dsh-code-viewer .cm-scroller::-webkit-scrollbar-corner { background: transparent; }
 /* Survive host user-select:none / transparent selection tokens. */
 .dsh-code-viewer .cm-content { user-select: text; -webkit-user-select: text; }
 .dsh-code-viewer .cm-selectionBackground,
 .dsh-code-viewer .cm-editor.cm-focused .cm-selectionBackground {
-  background-color: rgba(64, 120, 242, 0.4) !important;
-}
-body[data-ds-dark-theme] .dsh-code-viewer .cm-selectionBackground,
-body[data-ds-dark-theme] .dsh-code-viewer .cm-editor.cm-focused .cm-selectionBackground {
-  background-color: rgba(97, 175, 239, 0.45) !important;
+  background-color: color-mix(in srgb, var(--dsw-alias-state-business-primary, #4d6bfe) 34%, transparent) !important;
 }
 .dsh-code-viewer .cv-refs { max-height: 30%; overflow: auto; border-top: 1px solid var(--dsw-alias-border-l1);
   font-size: var(--cv-font-meta); padding: 4px 0; }
@@ -295,6 +300,13 @@ body[data-ds-dark-theme] .dsh-code-viewer .cm-editor.cm-focused .cm-selectionBac
   padding: 6px 8px; border-radius: var(--dsw-radius-md);
   background: var(--dsw-alias-bg-layer-2); }
 .cv-changes-row:hover { background: var(--dsw-alias-interactive-bg-hover); }
+/* Light themes need more contrast: the plain layer-2 tint is nearly invisible. */
+body:not([data-ds-dark-theme]) .cv-changes-row {
+  background: color-mix(in srgb, var(--dsw-alias-label-primary, #1b1b1d) 5%, var(--dsw-alias-bg-layer-1));
+}
+body:not([data-ds-dark-theme]) .cv-changes-row:hover {
+  background: color-mix(in srgb, var(--dsw-alias-label-primary, #1b1b1d) 9%, var(--dsw-alias-bg-layer-1));
+}
 .cv-changes-toggle, .cv-changes-open { appearance: none; -webkit-appearance: none;
   background: transparent !important; border: 0 !important; box-shadow: none !important;
   color: inherit; font: inherit; cursor: pointer; }
@@ -360,6 +372,7 @@ const en = {
   hoverFailed: 'Hover unavailable',
   searchFiles: 'Search files',
   reload: 'Reload',
+  reloadHint: 'Refresh (⌘⌥R)',
   showHidden: 'Show hidden files',
   changes: 'Changes',
   filesChanged: 'files changed',
@@ -411,6 +424,7 @@ const zh = {
   hoverFailed: '悬停不可用',
   searchFiles: '搜索文件',
   reload: '刷新',
+  reloadHint: '刷新（⌘⌥R）',
   showHidden: '显示隐藏文件',
   changes: '变更',
   filesChanged: '个文件已更改',
@@ -474,6 +488,7 @@ const de = {
   hoverFailed: 'Hover nicht verfügbar',
   searchFiles: 'Dateien suchen',
   reload: 'Neu laden',
+  reloadHint: 'Aktualisieren (⌘⌥R)',
   showHidden: 'Versteckte Dateien anzeigen',
   changes: 'Änderungen',
   filesChanged: 'Dateien geändert',
@@ -525,6 +540,7 @@ const es = {
   hoverFailed: 'Hover no disponible',
   searchFiles: 'Buscar archivos',
   reload: 'Recargar',
+  reloadHint: 'Actualizar (⌘⌥R)',
   showHidden: 'Mostrar archivos ocultos',
   changes: 'Cambios',
   filesChanged: 'archivos modificados',
@@ -576,6 +592,7 @@ const fr = {
   hoverFailed: 'Survol indisponible',
   searchFiles: 'Rechercher des fichiers',
   reload: 'Recharger',
+  reloadHint: 'Actualiser (⌘⌥R)',
   showHidden: 'Afficher les fichiers cachés',
   changes: 'Modifications',
   filesChanged: 'fichiers modifiés',
@@ -627,6 +644,7 @@ const ja = {
   hoverFailed: 'ホバーは利用できません',
   searchFiles: 'ファイルを検索',
   reload: '再読み込み',
+  reloadHint: '更新 (⌘⌥R)',
   showHidden: '隠しファイルを表示',
   changes: '変更',
   filesChanged: '個のファイルを変更',
@@ -678,6 +696,7 @@ const pt = {
   hoverFailed: 'Hover indisponível',
   searchFiles: 'Pesquisar arquivos',
   reload: 'Recarregar',
+  reloadHint: 'Atualizar (⌘⌥R)',
   showHidden: 'Mostrar arquivos ocultos',
   changes: 'Alterações',
   filesChanged: 'arquivos alterados',
@@ -729,6 +748,7 @@ const ru = {
   hoverFailed: 'Подсказка недоступна',
   searchFiles: 'Поиск файлов',
   reload: 'Обновить',
+  reloadHint: 'Обновить (⌘⌥R)',
   showHidden: 'Показать скрытые файлы',
   changes: 'Изменения',
   filesChanged: 'файлов изменено',

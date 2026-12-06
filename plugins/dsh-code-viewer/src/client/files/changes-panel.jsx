@@ -195,7 +195,11 @@ function DiffBlock({ sessionId, path, t, added = null, removed = null, mtime = n
  */
 export function ChangesPanel(props) {
   const { useCallback, useEffect, useRef, useState } = React
-  const sessionId = props.sessionId ?? props.useTabInfo?.()?.sidebar?.sessionId ?? null
+  // `useTabInfo` is a real React hook: it must run during render, never in an
+  // effect (calling it there throws React error #321).
+  const tabInfo = props.useTabInfo?.() ?? null
+  const tabActions = tabInfo?.tab?.actions ?? null
+  const sessionId = props.sessionId ?? tabInfo?.sidebar?.sessionId ?? null
   const t = props.t ?? (key => key)
   const [state, setState] = useState({ loading: true, managed: true, branch: null, files: [], error: null })
   const [collapsed, setCollapsed] = useState(() => readCollapsedDiffs(sessionId))
@@ -385,20 +389,14 @@ export function ChangesPanel(props) {
     window.setTimeout(() => setRefreshing(false), 160)
   }
 
-  // Cmd/Ctrl+R refreshes this pane while it is mounted, matching the host's
-  // own refresh shortcut for document previews. Declared after refreshAll so
-  // the dependency list never reads it before its declaration.
+  // The host's Cmd+R (page.refresh) invokes a sidebar tab's bound refresh
+  // command; the callback reads through a ref so the binding registers once.
+  const refreshRef = useRef(refreshAll)
+  refreshRef.current = refreshAll
   useEffect(() => {
-    const onKeyDown = (event) => {
-      const modifier = event.metaKey || event.ctrlKey
-      if (!modifier || event.altKey || event.shiftKey) return
-      if (event.key.toLowerCase() !== 'r') return
-      event.preventDefault()
-      void refreshAll()
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [refreshAll])
+    if (typeof tabActions?.bindCommands !== 'function') return undefined
+    return tabActions.bindCommands({ refresh: () => { void refreshRef.current() } })
+  }, [tabActions])
 
   /** Show the host's own toast; it handles placement, timing, and dismissal. */
   const showToast = (message, ok) => {
@@ -650,7 +648,7 @@ export function ChangesPanel(props) {
           )}
         <div className="cv-changes-commit-actions">
           <button type="button" className={`cv-changes-refresh${refreshing ? ' cv-changes-refresh-busy' : ''}`}
-            title={t('reload')} aria-label={t('reload')} disabled={refreshing}
+            title={t('reloadHint')} aria-label={t('reload')} disabled={refreshing}
             onClick={() => { void refreshAll() }}>
             {RefreshIcon === undefined
               ? (
