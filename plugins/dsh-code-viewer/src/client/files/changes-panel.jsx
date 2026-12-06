@@ -423,13 +423,18 @@ export function ChangesPanel(props) {
           console.warn('[code-viewer] commit steps', result.steps ?? [])
         }
         const doneKey = mode === 'push' ? 'pushed' : mode === 'commit-push' ? 'committedAndPushed' : 'committed'
-        showToast(result.warning ?? t(doneKey), result.warning === null || result.warning === undefined)
+        const warning = result.warning === null || result.warning === undefined
+          ? null
+          : `${t(result.warning.code)}：${result.warning.detail}`.replace('：', t('reasonSeparator'))
+        showToast(warning ?? t(doneKey), warning === null)
         const next = await branchesOf(sessionId)
         setBranches({ current: next.current, list: next.branches })
         await load()
       } else {
         console.warn('[code-viewer] commit failed', result)
-        showToast(result.message ?? t('commitFailed'), false)
+        const text = t(result.code ?? 'commitFailed')
+        const detail = result.detail ?? result.stepError ?? null
+        showToast(detail === null ? text : `${text}${t('reasonSeparator')}${detail}`, false)
       }
     } catch (error) {
       showToast(String(error?.message ?? error), false)

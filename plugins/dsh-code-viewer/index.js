@@ -403,9 +403,9 @@ function recentTranscript(transcript, maxMessages, maxChars) {
  * @returns {Promise<string | null>} a subject, or null when unavailable.
  */
 async function semanticSubject(ctx, sessionId, files, fallbackTitle, signal) {
-  if (llmService === null) return { subject: null, reason: 'LLM 服务不可用，无法生成提交信息' }
+  if (llmService === null) return { subject: null, code: 'llmUnavailable' }
   const model = await sessionModelOf(ctx, sessionId, signal)
-  if (model === null) return { subject: null, reason: '未找到当前会话使用的模型，无法生成提交信息' }
+  if (model === null) return { subject: null, code: 'modelMissing' }
   let title = fallbackTitle
   try {
     const read = await ctx.sessionQuery.readTitle(sessionId, signal)
@@ -453,7 +453,11 @@ async function semanticSubject(ctx, sessionId, files, fallbackTitle, signal) {
       if (chunk?.type === 'finish') finish = chunk.reason?.kind ?? null
     }
   } catch (error) {
-    return { subject: null, reason: `生成提交信息失败：${error instanceof Error ? error.message : String(error)}` }
+    return {
+      subject: null,
+      code: 'genFailed',
+      detail: error instanceof Error ? error.message : String(error),
+    }
   }
   const line = text.split('\n').map(part => part.trim()).find(part => part.length > 0) ?? ''
   const cleaned = line.replace(/^["'“”]+|["'“”]+$/g, '').replace(/[。.]$/, '').trim()
@@ -462,12 +466,7 @@ async function semanticSubject(ctx, sessionId, files, fallbackTitle, signal) {
     console.warn('[code-viewer] empty commit subject', {
       finish, chunks: [...seen], model, textLength: text.length,
     })
-    return {
-      subject: null,
-      reason: finish === 'max-tokens'
-        ? '模型输出被截断，未能生成提交信息'
-        : '模型没有返回提交信息',
-    }
+    return { subject: null, code: finish === 'max-tokens' ? 'genTruncated' : 'genEmpty' }
   }
   return { subject: cleaned.slice(0, 72), reason: null }
 }
@@ -533,12 +532,12 @@ async function commitOf(ctx, params, signal) {
     } catch {
       throw new BadRequest('parameter "files" must be a JSON array of paths')
     }
-    if (files.length === 0) throw new BadRequest('no files were selected to commit')
+    if (files.length === 0) return { ok: false, code: 'noSelection', steps: [] }
   }
   // A stale page (loaded before a client update) would send an incomplete request
   // and commit the whole work tree, so refuse it instead of guessing.
   if ((params.get('client') ?? '') !== 'v2') {
-    return { ok: false, steps: [], message: '插件前端版本过旧，请刷新页面（Cmd+Shift+R）后重试' }
+    return { ok: false, steps: [], code: 'staleClient' }
   }
   const { workspaceRoot } = await workspaceOf(ctx, sessionId, signal)
   const steps = []
@@ -553,7 +552,9 @@ async function commitOf(ctx, params, signal) {
       if (message.length === 0) {
         const targets = files.length > 0 ? files : await changedPaths(workspaceRoot, signal)
         const outcome = await semanticSubject(ctx, sessionId, targets, '', signal)
-        if (outcome.subject === null) return { ok: false, steps, message: outcome.reason }
+        if (outcome.subject === null) {
+          return { ok: false, steps, code: outcome.code, detail: outcome.detail ?? null }
+        }
         message = outcome.subject
       }
       let output
@@ -605,7 +606,7 @@ async function commitOf(ctx, params, signal) {
               path: process.env.PATH ?? null,
             },
           })
-          warning = `推送失败：${second.split('\n').slice(-1)[0] ?? second}`
+          warning = { code: 'pushFailed', detail: second.split('\n').slice(-1)[0] ?? second }
           pushError = { first, second }
         }
       }
@@ -623,7 +624,7 @@ async function commitOf(ctx, params, signal) {
       : (typeof error?.stdout === 'string' && error.stdout.trim().length > 0)
         ? error.stdout.trim()
         : (error instanceof Error ? error.message : String(error))
-    return { ok: false, steps, message: text }
+    return { ok: false, stepError: text, code: 'commitFailed' }
   }
 }
 

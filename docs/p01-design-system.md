@@ -282,11 +282,11 @@ DSH 的语言能力分两层：
 
 ### 3.4 实施清单
 
-- [ ] 扫描 `src/client/**` 的中文硬编码，全部迁入字典；
-- [ ] 宿主 `index.js` 的错误信息改为 `code` + 参数（如 `{ code: 'pushFailed', detail }`），客户端 `t()` 本地化；
-- [ ] `EXTENSIONS` 等常量里的可见文案检查；
-- [ ] 增加一条 harness 检查：`zh` 与 `en` 的 key 集合一致；
-- [ ] 在英文环境下跑一遍主流程（打开预览、切换渲染器、提交、推送失败）确认无中文残留。
+- [x] 扫描 `src/client/**` 的中文硬编码，全部迁入字典（现仅字典内含中文）；
+- [x] 宿主 `index.js` 的提交/推送/生成失败改为机器码：`staleClient` / `noSelection` / `pushFailed` / `llmUnavailable` / `modelMissing` / `genFailed` / `genTruncated` / `genEmpty` / `commitFailed`，客户端 `t()` 本地化并追加 `detail`；
+- [x] 八份字典同步补齐（59 个 key）；
+- [x] 构建期检查 `scripts/check-locales.mjs`：任何一份缺 key 或重复 key 直接让构建失败；
+- [ ] 在非中英语言环境（如 `ja`）下跑一遍主流程，确认显示日语而不是 key 或英文。
 
 ## 4. 总验收
 
