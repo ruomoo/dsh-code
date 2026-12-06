@@ -21,6 +21,8 @@ const MONACO_LANGUAGES = {
   tsx: 'typescript',
   js: 'javascript',
   py: 'python',
+  md: 'markdown',
+  markdown: 'markdown',
   java: 'java',
 }
 

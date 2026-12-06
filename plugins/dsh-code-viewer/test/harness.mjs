@@ -145,7 +145,7 @@ const report = await page.evaluate(async (text) => {
   const definition = captured.definitions[0]
   check('definition registered', definition !== undefined)
   check('extension tier', definition?.priority === 'extension', definition?.priority)
-  check('scope suffixes', JSON.stringify(definition?.extensions) === JSON.stringify(['ts', 'tsx', 'js', 'py', 'java']), JSON.stringify(definition?.extensions))
+  check('scope suffixes', JSON.stringify(definition?.extensions) === JSON.stringify(['ts', 'tsx', 'js', 'py', 'java', 'md', 'markdown']), JSON.stringify(definition?.extensions))
   check('paged text', definition?.loading === 'text-pages')
   check('no framework anchors', definition?.sourceLines === false)
   check('slot key equals definition id', docSlots[0]?.options?.key === definition?.id)
@@ -241,7 +241,12 @@ const report = await page.evaluate(async (text) => {
   const header = document.querySelector('#hdr')
   const termHost = header?.querySelector('.cv-term-host')
   const viewer = header?.querySelector('#viewer')
-  check('terminal control sits beside the viewer selector', termHost !== null && termHost.previousElementSibling === viewer, termHost === null ? 'missing' : [...header.children].map(node => node.className || node.id).join(' | '))
+  // The markdown switch sits between the viewer selector and the terminal host.
+  const mdHost = header?.querySelector('.cv-md-host')
+  check('header controls follow the viewer selector',
+    termHost !== null && viewer !== null && mdHost !== null
+      && viewer.nextElementSibling === mdHost && mdHost.nextElementSibling === termHost,
+    termHost === null ? 'missing' : [...header.children].map(node => node.className || node.id).join(' | '))
   document.querySelector('.cv-dots')?.click()
   await wait(150)
   const symbols = [...container.querySelectorAll('.cv-menu .cv-menu-item')].map(node => node.textContent)

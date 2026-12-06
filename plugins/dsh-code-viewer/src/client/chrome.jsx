@@ -2,7 +2,8 @@
  * Preview chrome: breadcrumb row, symbol/directory dropdowns, hover widget, and
  * the references panel. Presentational only — the body owns state and requests.
  */
-import { React } from './context.js'
+import { primitives, React } from './context.js'
+import { EYE_OFF_SVG, EYE_SVG } from './files/eye-icons.js'
 
 /**
  * The breadcrumb row. It renders inside the preview header when the framework
@@ -237,8 +238,21 @@ export function ReferencesPanel({ refs, t, onOpen, onClose }) {
  * @param {object} props - copy and the open handler.
  * @returns {object} a compact icon button.
  */
+
+/**
+ * Wrap one control in the host's tooltip so hover hints match DSH's own.
+ * @param {string} label - tooltip text.
+ * @param {object} children - the control.
+ * @returns {object} the wrapped control (or the bare one when unavailable).
+ */
+function withTooltip(label, children) {
+  const Tooltip = primitives?.Tooltip
+  if (Tooltip === undefined) return children
+  return <Tooltip label={label} side="bottom" delayMs={400}>{children}</Tooltip>
+}
+
 export function TerminalButton({ t, onOpen }) {
-  return (
+  return withTooltip(t('terminal'), (
     <button className="cv-term cv-terminal-btn" title={t('terminal')} aria-label={t('terminal')} onClick={onOpen}>
       {/* 16px canvas, glyph fills most of it — matches host toolbar icon weight. */}
       <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor"
@@ -248,7 +262,7 @@ export function TerminalButton({ t, onOpen }) {
         <path d="M8.25 10.25h3.5" />
       </svg>
     </button>
-  )
+  ))
 }
 
 /**
@@ -257,7 +271,7 @@ export function TerminalButton({ t, onOpen }) {
  * @returns {object} a compact icon button.
  */
 export function ChangesButton({ t, onOpen }) {
-  return (
+  return withTooltip(t('changes'), (
     <button className="cv-term cv-changes-btn" title={t('changes')} aria-label={t('changes')} onClick={onOpen}>
       <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
         <circle cx="4.5" cy="3.5" r="1.6" stroke="currentColor" strokeWidth="1.2" />
@@ -266,5 +280,32 @@ export function ChangesButton({ t, onOpen }) {
         <path d="M4.5 5.1v5.8M11.5 8.1c0 2.2-2.6 2.6-4.4 3.2" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
       </svg>
     </button>
-  )
+  ))
+}
+
+/**
+ * Markdown preview/source toggle: an eye button in the preview header.
+ * @param {object} props - copy, current value, and the change handler.
+ * @returns {object} one icon button; open eye = rendered preview.
+ */
+export function MarkdownViewMenu({ t, value, onChange }) {
+  const preview = value !== 'source'
+  const Icon = preview ? primitives?.IconEyeOutlineRegular : primitives?.IconEyeOffOutlineRegular
+  // The icon shows the current mode; the tooltip names the action a click performs.
+  const action = preview ? t('mdSource') : t('mdPreview')
+  return withTooltip(action, (
+    <button
+      type="button"
+      className="cv-md-eye"
+      title={action}
+      aria-label={action}
+      aria-pressed={preview}
+      onClick={() => onChange(preview)}
+      {...Icon === undefined
+        ? { dangerouslySetInnerHTML: { __html: preview ? EYE_SVG : EYE_OFF_SVG } }
+        : {}}
+    >
+      {Icon === undefined ? null : <Icon />}
+    </button>
+  ))
 }

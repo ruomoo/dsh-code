@@ -26,8 +26,11 @@ import { createCodeView } from './body.jsx'
 import { ChangesPanel } from './files/changes-panel.jsx'
 import { registerFiles } from './files/register.js'
 
+/* eslint-disable-next-line import/no-unresolved -- CSS is inlined by esbuild's text loader. */
+import markdownCss from 'github-markdown-css/github-markdown.css'
+
 /** Chrome, editor frame, breadcrumb, menus, hover tip, references. */
-const CSS = `
+const CSS = markdownCss + `
 /* p01 font scale: every size in this plugin derives from a DSH setting.
    Declared on <body> — where DSH itself defines its tokens — so the host header
    breadcrumb and the portaled toast resolve them too, even outside our subtree. */
@@ -101,7 +104,7 @@ body, .dsh-code-viewer, .cv-files, .cv-changes {
   color: var(--dsw-alias-label-secondary); border-radius: 5px; padding: 2px 8px; font-size: var(--cv-font-meta);
   cursor: pointer; }
 .dsh-code-viewer .cv-button:hover { background: var(--dsw-alias-bg-layer-2); }
-.dsh-code-viewer .cv-main { display: flex; flex: 1 1 auto; min-height: 0; }
+.dsh-code-viewer .cv-main { position: relative; display: flex; flex: 1 1 auto; min-height: 0; }
 .dsh-code-viewer .cv-editor { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: hidden; }
 /* Light mode reads on the white card layer; dark mode keeps the preview tone.
    The whole pane goes white so the gaps around the cards match the code area. */
@@ -350,6 +353,90 @@ body:not([data-ds-dark-theme]) .cv-changes-row:hover {
   color: var(--dsw-alias-label-primary); font-size: var(--cv-font-meta); font-weight: 600;
   box-shadow: var(--dsw-elevation-prominent); cursor: pointer; }
 .cv-add-chat:hover { background: var(--dsw-alias-interactive-bg-hover); }
+/* Markdown preview/source toggle: an eye button beside the viewer controls. */
+.cv-md-eye { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center;
+  box-sizing: border-box; width: 28px; height: 28px; margin: 0; padding: 0;
+  background: transparent; border: 0; cursor: pointer; border-radius: 4px;
+  color: var(--dsw-alias-label-secondary); }
+.cv-md-eye:hover { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary); }
+.cv-md-eye svg { display: block; width: 16px; height: 16px; fill: none; }
+.cv-md-eye[aria-pressed='true'] { color: var(--dsw-alias-label-primary); }
+/* Markdown preview pane: rendered HTML on the card surface. */
+/* Map GitHub's palette variables onto DSH tokens so the stylesheet follows the
+   host theme instead of its own light/dark media queries. */
+.dsh-code-viewer .cv-md.markdown-body {
+  --bgColor-default: transparent;
+  --bgColor-muted: var(--dsw-alias-bg-layer-2);
+  --bgColor-neutral-muted: var(--dsw-alias-bg-layer-2);
+  --bgColor-attention-muted: var(--dsw-alias-bg-layer-2);
+  --borderColor-default: var(--dsw-alias-border-l1);
+  --borderColor-muted: var(--dsw-alias-border-l1);
+  --borderColor-neutral-muted: var(--dsw-alias-border-l1);
+  --fgColor-default: var(--dsw-alias-label-primary);
+  --fgColor-muted: var(--dsw-alias-label-secondary);
+  --fgColor-accent: var(--dsw-alias-link);
+  --fontStack-sansSerif: inherit;
+  --fontStack-monospace: var(--dsh-font-family-code-default, ui-monospace, monospace);
+  font-family: inherit;
+  /* Every size is a ratio of the host's body size, so the whole document scales
+     with the DSH font setting; at the 14px default these are 12/24/20/16/14. */
+  --cv-md-unit: var(--dsh-content-font-size, 14px);
+  font-size: calc(var(--cv-md-unit) * 0.857);
+  line-height: 1.7;
+  color: var(--dsw-alias-label-primary);
+  background: transparent;
+}
+.dsh-code-viewer .cv-md { flex: 1 1 auto; min-width: 0; min-height: 0; overflow: auto; padding: 20px 28px 48px;
+  /* The host preview wrapper sets pre-wrap for text pages; rendered HTML must
+     collapse newlines or every source line break doubles the paragraph gaps. */
+  white-space: normal;
+  color: var(--dsw-alias-label-primary);
+  font-size: calc(var(--cv-md-unit, 14px) * 0.857); line-height: 1.7; }
+.dsh-code-viewer .cv-md h1, .dsh-code-viewer .cv-md h2, .dsh-code-viewer .cv-md h3,
+.dsh-code-viewer .cv-md h4, .dsh-code-viewer .cv-md h5, .dsh-code-viewer .cv-md h6 {
+  margin: 1.1em 0 .5em; line-height: 1.35; font-weight: 700; }
+/* Ladder as ratios of the host size: 24 / 20 / 16 / 14 at the 14px default. */
+.dsh-code-viewer .cv-md h1 { font-size: calc(var(--cv-md-unit, 14px) * 1.714); }
+.dsh-code-viewer .cv-md h2 { font-size: calc(var(--cv-md-unit, 14px) * 1.429); }
+.dsh-code-viewer .cv-md h3 { font-size: calc(var(--cv-md-unit, 14px) * 1.143); }
+.dsh-code-viewer .cv-md h4, .dsh-code-viewer .cv-md h5, .dsh-code-viewer .cv-md h6 {
+  font-size: var(--cv-md-unit, 14px); }
+.dsh-code-viewer .cv-md p, .dsh-code-viewer .cv-md ul, .dsh-code-viewer .cv-md ol { margin: .65em 0; }
+.dsh-code-viewer .cv-md ul, .dsh-code-viewer .cv-md ol { padding-left: 1.5em; }
+.dsh-code-viewer .cv-md li { margin: .2em 0; }
+.dsh-code-viewer .cv-md a { color: var(--dsw-alias-link); text-decoration: none; }
+.dsh-code-viewer .cv-md a:hover { text-decoration: underline; }
+.dsh-code-viewer .cv-md code { font-family: var(--dsh-font-family-code-default, ui-monospace, monospace);
+  font-size: .92em; padding: .1em .35em; border-radius: 4px;
+  background: var(--dsw-alias-bg-layer-2); }
+.dsh-code-viewer .cv-md pre { margin: .9em 0; padding: 12px 14px; overflow: auto; border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-markdown-code-block, var(--dsw-alias-bg-layer-2)); }
+.dsh-code-viewer .cv-md pre, .dsh-code-viewer .cv-md pre code { white-space: pre; }
+/* GitHub fixes code at 12px; the plugin's code scale follows the host setting. */
+.dsh-code-viewer .cv-md.markdown-body code,
+.dsh-code-viewer .cv-md.markdown-body pre,
+.dsh-code-viewer .cv-md.markdown-body kbd,
+.dsh-code-viewer .cv-md.markdown-body tt,
+.dsh-code-viewer .cv-md.markdown-body samp,
+.dsh-code-viewer .cv-md.markdown-body .csv-data td,
+.dsh-code-viewer .cv-md.markdown-body .csv-data th {
+  font-size: var(--cv-md-unit, 14px);
+}
+.dsh-code-viewer .cv-md pre code { padding: 0; background: transparent; }
+.dsh-code-viewer .cv-md blockquote { margin: .9em 0; padding: .2em 0 .2em 1em;
+  border-left: 3px solid var(--dsw-alias-border-l2); color: var(--dsw-alias-label-secondary); }
+.dsh-code-viewer .cv-md hr { border: 0; border-top: 1px solid var(--dsw-alias-border-l1); margin: 1.6em 0; }
+.dsh-code-viewer .cv-md table { border-collapse: collapse; margin: .9em 0; }
+.dsh-code-viewer .cv-md th, .dsh-code-viewer .cv-md td { border: 1px solid var(--dsw-alias-border-l2); padding: 5px 8px; font-size: var(--cv-md-unit, 14px); }
+.dsh-code-viewer .cv-md img { max-width: 100%; }
+/* Preview/source switch floats over the pane corner. */
+.dsh-code-viewer .cv-md-switch { position: absolute; top: 6px; right: 12px; z-index: 5; display: flex; gap: 2px;
+  padding: 2px; border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-layer-2);
+  border: 1px solid var(--dsw-alias-border-l1); }
+.dsh-code-viewer .cv-md-switch button { border: 0; background: transparent; color: var(--dsw-alias-label-tertiary);
+  font: inherit; font-size: var(--cv-font-meta); padding: 2px 8px; border-radius: var(--dsw-radius-sm); cursor: pointer; }
+.dsh-code-viewer .cv-md-switch button.cv-md-on { background: var(--dsw-alias-bg-layer-3);
+  color: var(--dsw-alias-label-primary); }
 .dsh-code-viewer .cv-empty { padding: 16px; color: var(--dsw-alias-label-tertiary); font-size: var(--cv-font-content); }
 `
 
@@ -383,6 +470,8 @@ const en = {
   changes: 'Changes',
   changesGuide: 'Review the workspace changes before committing',
   addToChat: 'Add to chat',
+  mdPreview: 'Preview',
+  mdSource: 'Source',
   revealInFinder: 'Reveal in Finder',
   copyPath: 'Copy path',
   copyRelativePath: 'Copy relative path',
@@ -451,6 +540,8 @@ const zh = {
   changes: '变更',
   changesGuide: '查看工作区未提交的变更',
   addToChat: '添加到对话',
+  mdPreview: '预览',
+  mdSource: '源码',
   revealInFinder: '在 Finder 中显示',
   copyPath: '复制路径',
   copyRelativePath: '复制相对路径',
@@ -541,6 +632,8 @@ const de = {
   changes: 'Änderungen',
   changesGuide: 'Nicht committete Änderungen im Arbeitsbereich ansehen',
   addToChat: 'Zum Chat hinzufügen',
+  mdPreview: 'Vorschau',
+  mdSource: 'Quelltext',
   revealInFinder: 'Im Finder zeigen',
   copyPath: 'Pfad kopieren',
   copyRelativePath: 'Relativen Pfad kopieren',
@@ -609,6 +702,8 @@ const es = {
   changes: 'Cambios',
   changesGuide: 'Revisa los cambios sin confirmar del espacio de trabajo',
   addToChat: 'Añadir al chat',
+  mdPreview: 'Vista previa',
+  mdSource: 'Código',
   revealInFinder: 'Mostrar en Finder',
   copyPath: 'Copiar ruta',
   copyRelativePath: 'Copiar ruta relativa',
@@ -677,6 +772,8 @@ const fr = {
   changes: 'Modifications',
   changesGuide: 'Examiner les modifications non commitées de l’espace de travail',
   addToChat: 'Ajouter au chat',
+  mdPreview: 'Aperçu',
+  mdSource: 'Source',
   revealInFinder: 'Afficher dans le Finder',
   copyPath: 'Copier le chemin',
   copyRelativePath: 'Copier le chemin relatif',
@@ -745,6 +842,8 @@ const ja = {
   changes: '変更',
   changesGuide: 'ワークスペースの未コミットの変更を確認',
   addToChat: 'チャットに追加',
+  mdPreview: 'プレビュー',
+  mdSource: 'ソース',
   revealInFinder: 'Finder に表示',
   copyPath: 'パスをコピー',
   copyRelativePath: '相対パスをコピー',
@@ -813,6 +912,8 @@ const pt = {
   changes: 'Alterações',
   changesGuide: 'Revisar as alterações não commitadas do espaço de trabalho',
   addToChat: 'Adicionar ao chat',
+  mdPreview: 'Visualizar',
+  mdSource: 'Código',
   revealInFinder: 'Mostrar no Finder',
   copyPath: 'Copiar caminho',
   copyRelativePath: 'Copiar caminho relativo',
@@ -881,6 +982,8 @@ const ru = {
   changes: 'Изменения',
   changesGuide: 'Просмотр незакоммиченных изменений рабочей области',
   addToChat: 'Добавить в чат',
+  mdPreview: 'Просмотр',
+  mdSource: 'Исходник',
   revealInFinder: 'Показать в Finder',
   copyPath: 'Копировать путь',
   copyRelativePath: 'Копировать относительный путь',
@@ -920,7 +1023,7 @@ const ru = {
   gitManaged: 'Статус git для изменённых файлов',
   noSession: 'Нет рабочего каталога сессии',
 }
-const EXTENSIONS = ['ts', 'tsx', 'js', 'py', 'java']
+const EXTENSIONS = ['ts', 'tsx', 'js', 'py', 'java', 'md', 'markdown']
 
 /**
  * CodeMirror engine adapter: the surface the body drives.

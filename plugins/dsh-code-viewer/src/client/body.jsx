@@ -8,9 +8,10 @@
 import { React, ReactDOM } from './context.js'
 import { languageFor } from './codemirror.js'
 import { createMonacoEngine } from './monaco.js'
+import { markdownOutline, renderMarkdown } from './markdown.js'
 import { createFilesPanel } from './files/panel.jsx'
 import { diffOf, fileAddress, hoverAt, listDirectory, navigate, parseAddress } from './requests.js'
-import { ChangesButton, Crumbs, DirectoryMenu, HoverTip, MenuShell, ReferencesPanel, SymbolMenu, TerminalButton } from './chrome.jsx'
+import { ChangesButton, Crumbs, DirectoryMenu, HoverTip, MarkdownViewMenu, MenuShell, ReferencesPanel, SymbolMenu, TerminalButton } from './chrome.jsx'
 
 /**
  * Coerce a navigation coordinate from the host. Some hosts pass numbers; others
@@ -75,9 +76,11 @@ export function createCodeView(createEngine, ctx, rendererLabels = []) {
     const timer = useRef(0)
     const crumbsRoot = useRef(null)
     const terminalRoots = useRef(null)
+    const mdHostRef = useRef(null)
     const [crumbsMounted, setCrumbsMounted] = useState(false)
     const [tip, setTip] = useState(null)
     const [selected, setSelected] = useState(null)
+    const [mdSource, setMdSource] = useState(false)
     const [refs, setRefs] = useState(null)
     const [outline, setOutline] = useState([])
     const [menu, setMenu] = useState(null)
@@ -88,6 +91,7 @@ export function createCodeView(createEngine, ctx, rendererLabels = []) {
 
     const target = parseAddress(resourceAddress)
     const suffix = target?.path.split('.').pop()?.toLowerCase() ?? ''
+    const isMarkdown = suffix === 'md' || suffix === 'markdown'
     const info = props.useTabInfo()
     const navigation = info.tab.navigation
     const navLine = asPositiveInt(navigation.params?.line)
@@ -228,6 +232,12 @@ export function createCodeView(createEngine, ctx, rendererLabels = []) {
       const viewer = rendererLabels.map(matches).find(list => list.length > 0)?.[0]
       if (viewer !== undefined) viewer.insertAdjacentElement('afterend', terminalHost)
       else header.appendChild(terminalHost)
+      const mdHost = document.createElement('div')
+      mdHost.className = 'cv-md-host'
+      // Right next to the viewer selector: the markdown switch reads as part of it.
+      terminalHost.insertAdjacentElement('beforebegin', mdHost)
+      const mdHostRoot = ReactDOM.createRoot(mdHost)
+      mdHostRef.current = mdHostRoot
       const terminalHostRoot = ReactDOM.createRoot(terminalHost)
       terminalHostRoot.render(<>
         <ChangesButton t={t} onOpen={onChanges} />
@@ -240,12 +250,22 @@ export function createCodeView(createEngine, ctx, rendererLabels = []) {
         container.remove()
         terminalHostRoot.unmount()
         terminalHost.remove()
+        mdHostRoot.unmount()
+        mdHost.remove()
+        mdHostRef.current = null
         pathEl.style.display = ''
         crumbsRoot.current = null
         terminalRoots.current = null
         setCrumbsMounted(false)
       }
     }, [])
+
+    // Markdown view switch lives in the header, right after the viewer controls.
+    useEffect(() => {
+      mdHostRef.current?.render(isMarkdown
+        ? <MarkdownViewMenu t={t} value={mdSource ? 'source' : 'preview'} onChange={setMdSource} />
+        : null)
+    }, [crumbsMounted, isMarkdown, mdSource, t])
 
     // Keep the header row in step with the file; the body owns only the editor.
     useLayoutEffect(() => {
@@ -453,7 +473,23 @@ export function createCodeView(createEngine, ctx, rendererLabels = []) {
           </div>
         )}
         <div className="cv-main">
-          <div className="cv-editor" ref={host} />
+          <div className="cv-editor" ref={host} style={isMarkdown && !mdSource ? { display: 'none' } : undefined} />
+          {isMarkdown && !mdSource
+            ? (
+              <div
+                className="cv-md markdown-body"
+                onMouseUp={(event) => {
+                  const text = window.getSelection()?.toString() ?? ''
+                  if (text.trim().length === 0) {
+                    setSelected(null)
+                    return
+                  }
+                  setSelected({ text, x: event.clientX, y: event.clientY, fromLine: null, toLine: null })
+                }}
+                dangerouslySetInnerHTML={{ __html: renderMarkdown(content.kind === 'text' ? content.text : '') }}
+              />
+              )
+            : null}
           {engineError === null ? null : <div className="cv-empty">{engineError}</div>}
           <FilesPanel
             useTabInfo={props.useTabInfo}
@@ -510,7 +546,9 @@ export function createCodeView(createEngine, ctx, rendererLabels = []) {
                 // file and line range must live inside it to reach the model.
                 const source = target === null
                   ? null
-                  : `${target.path}:${selected.fromLine}-${selected.toLine}`
+                  : selected.fromLine === null || selected.fromLine === undefined
+                    ? target.path
+                    : `${target.path}:${selected.fromLine}-${selected.toLine}`
                 const text = source === null ? selected.text : `${source}\n${selected.text}`
                 if (props.inputActions.insertQuote(text) !== true) return
                 setSelected(null)

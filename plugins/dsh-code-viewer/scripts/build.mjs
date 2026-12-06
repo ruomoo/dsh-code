@@ -11,6 +11,8 @@ const shared = {
   target: 'es2022',
   legalComments: 'none',
   logLevel: 'info',
+  // Stylesheets are inlined as strings so the client bundle stays one file.
+  loader: { '.css': 'text' },
   minify: process.env.MINIFY !== '0',
 }
 

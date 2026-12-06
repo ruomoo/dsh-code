@@ -17,6 +17,7 @@ import {
 } from '@codemirror/language'
 import { search, searchKeymap } from '@codemirror/search'
 import { javascript } from '@codemirror/lang-javascript'
+import { markdown } from '@codemirror/lang-markdown'
 import { python } from '@codemirror/lang-python'
 import { java } from '@codemirror/lang-java'
 import { tags } from '@lezer/highlight'
@@ -50,6 +51,8 @@ const LANGUAGES = {
   mjs: () => javascript(),
   cjs: () => javascript(),
   py: () => python(),
+  md: () => markdown(),
+  markdown: () => markdown(),
   java: () => java(),
 }
 

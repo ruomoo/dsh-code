@@ -216,6 +216,11 @@ export function ChangesPanel(props) {
   const [fileMenu, setFileMenu] = useState(null)
   const [toast, setToast] = useState(null)
   const HostToast = primitives?.Toast
+  const HostTooltip = primitives?.Tooltip
+  /** Wrap one control in the host tooltip when the primitive is available. */
+  const withTooltip = (label, node) => (HostTooltip === undefined
+    ? node
+    : <HostTooltip label={label} side="bottom" delayMs={400}>{node}</HostTooltip>)
   const RefreshIcon = primitives?.IconRefreshOutlineRegular
   const [closedDirs, setClosedDirs] = useState(() => new Set())
   const [unchecked, setUnchecked] = useState(() => new Set())
@@ -711,18 +716,20 @@ export function ChangesPanel(props) {
             </span>
           )}
         <div className="cv-changes-commit-actions">
-          <button type="button" className={`cv-changes-refresh${refreshing ? ' cv-changes-refresh-busy' : ''}`}
-            title={t('reloadHint')} aria-label={t('reload')} disabled={refreshing}
-            onClick={() => { void refreshAll() }}>
-            {RefreshIcon === undefined
-              ? (
-                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                  <path d="M13 8a5 5 0 1 1-1.6-3.7M13 3.2V6h-2.8" stroke="currentColor" strokeWidth="1.4"
-                    strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-                )
-              : <RefreshIcon />}
-          </button>
+          {withTooltip(t('reloadHint'), (
+            <button type="button" className={`cv-changes-refresh${refreshing ? ' cv-changes-refresh-busy' : ''}`}
+              title={t('reloadHint')} aria-label={t('reload')} disabled={refreshing}
+              onClick={() => { void refreshAll() }}>
+              {RefreshIcon === undefined
+                ? (
+                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M13 8a5 5 0 1 1-1.6-3.7M13 3.2V6h-2.8" stroke="currentColor" strokeWidth="1.4"
+                      strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                  )
+                : <RefreshIcon />}
+            </button>
+          ))}
           <button type="button" className="cv-changes-commit-main"
             disabled={commitBusy || selectedCount === 0}
             title={selectedCount === 0 ? t('needSelection') : t('commitAndPush')}
