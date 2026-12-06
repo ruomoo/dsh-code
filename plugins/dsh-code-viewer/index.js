@@ -318,6 +318,54 @@ async function branchesOf(ctx, params, signal) {
 }
 
 /**
+ * Read one workspace file for the tree's context actions.
+ * @param {object} ctx - host context.
+ * @param {Map<string, string>} params - sessionId and filePath.
+ * @param {AbortSignal} signal - request lifetime.
+ * @returns {Promise<{ text: string, absolutePath: string }>} file text and its absolute path.
+ */
+async function readFileOf(ctx, params, signal) {
+  const sessionId = params.get('sessionId')
+  const filePath = params.get('filePath')
+  if (sessionId === undefined) throw new BadRequest('parameter "sessionId" is required')
+  if (filePath === undefined) throw new BadRequest('parameter "filePath" is required')
+  const { workspaceRoot } = await workspaceOf(ctx, sessionId, signal)
+  const absolutePath = resolve(workspaceRoot, filePath)
+  const relativePath = relative(workspaceRoot, absolutePath)
+  if (relativePath.startsWith('..') || isAbsolute(relativePath)) throw new BadRequest('path escapes the workspace')
+  const info = await stat(absolutePath).catch(() => null)
+  if (info === null) throw new BadRequest('file not found')
+  if (info.size > 4 * 1024 * 1024) throw new BadRequest('file is too large to read')
+  const text = await readFile(absolutePath, 'utf8')
+  return { text, absolutePath }
+}
+
+/**
+ * Reveal one workspace file in the platform file manager.
+ * @param {object} ctx - host context.
+ * @param {Map<string, string>} params - sessionId and filePath.
+ * @param {AbortSignal} signal - request lifetime.
+ * @returns {Promise<{ ok: boolean, reason?: string }>} whether the reveal ran.
+ */
+async function revealFileOf(ctx, params, signal) {
+  const sessionId = params.get('sessionId')
+  const filePath = params.get('filePath')
+  if (sessionId === undefined) throw new BadRequest('parameter "sessionId" is required')
+  if (filePath === undefined) throw new BadRequest('parameter "filePath" is required')
+  if (process.platform !== 'darwin') return { ok: false, reason: 'unsupported' }
+  const { workspaceRoot } = await workspaceOf(ctx, sessionId, signal)
+  const absolutePath = resolve(workspaceRoot, filePath)
+  const relativePath = relative(workspaceRoot, absolutePath)
+  if (relativePath.startsWith('..') || isAbsolute(relativePath)) throw new BadRequest('path escapes the workspace')
+  try {
+    await execFileAsync('open', ['-R', absolutePath], { signal, timeout: 10000 })
+    return { ok: true }
+  } catch (error) {
+    return { ok: false, reason: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+/**
  * Switch the workspace to a local branch.
  * @param {object} ctx - host context.
  * @param {Map<string, string>} params - sessionId and branch.
@@ -846,13 +894,6 @@ export function apply(ctx) {
     })
   }
 
-  if (typeof ctx.inject === 'function') {
-    ctx.inject(['llm'], (scoped) => {
-      llmService = scoped.llm
-      scoped.effect(() => () => { llmService = null }, 'code-viewer: llm')
-    })
-  }
-
   /** Answer an untrusted/unauthenticated request; true when it was rejected. */
   const rejected = (req, res) => {
     const rejection = connectionOf(ctx).requestRejection(req)
@@ -920,6 +961,8 @@ export function apply(ctx) {
   queryRoute('git-status', (params, signal) => gitStatusOf(ctx, params, signal))
   queryRoute('diff', (params, signal) => diffOf(ctx, params, signal))
   queryRoute('changes', (params, signal) => changesOf(ctx, params, signal))
+  queryRoute('read', (params, signal) => readFileOf(ctx, params, signal))
+  queryRoute('reveal', (params, signal) => revealFileOf(ctx, params, signal))
   queryRoute('diff-text', (params, signal) => diffTextOf(ctx, params, signal))
   queryRoute('branches', (params, signal) => branchesOf(ctx, params, signal))
   queryRoute('checkout', (params, signal) => checkoutOf(ctx, params, signal))

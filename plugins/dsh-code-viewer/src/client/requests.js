@@ -15,6 +15,8 @@ export const ROUTES = {
   gitStatus: '/plugin/code-viewer/git-status',
   diff: '/plugin/code-viewer/diff',
   changes: '/plugin/code-viewer/changes',
+  read: '/plugin/code-viewer/read',
+  reveal: '/plugin/code-viewer/reveal',
   diffText: '/plugin/code-viewer/diff-text',
   branches: '/plugin/code-viewer/branches',
   checkout: '/plugin/code-viewer/checkout',
@@ -208,4 +210,24 @@ export function commitChanges(sessionId, { message = '', mode = 'commit', push =
     ...push ? { push: '1' } : {},
     ...files.length === 0 ? {} : { files: JSON.stringify(files) },
   })
+}
+
+/**
+ * Read one workspace file.
+ * @param {string} sessionId - session that owns the workspace.
+ * @param {string} filePath - workspace-relative path.
+ * @returns {Promise<{ text: string, absolutePath: string }>} the host answer.
+ */
+export function readFileOf(sessionId, filePath) {
+  return queryHost(ROUTES.read, { sessionId, filePath })
+}
+
+/**
+ * Reveal one workspace file in the platform file manager.
+ * @param {string} sessionId - session that owns the workspace.
+ * @param {string} filePath - workspace-relative path.
+ * @returns {Promise<{ ok: boolean, reason?: string }>} the host answer.
+ */
+export function revealFileOf(sessionId, filePath) {
+  return queryHost(ROUTES.reveal, { sessionId, filePath })
 }

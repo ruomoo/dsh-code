@@ -4,7 +4,7 @@
  * selected row.
  */
 import { React, primitives } from '../context.js'
-import { branchesOf, changesOf, checkout, commitChanges, diffTextOf, fileAddress } from '../requests.js'
+import { branchesOf, changesOf, checkout, commitChanges, diffTextOf, fileAddress, readFileOf, revealFileOf } from '../requests.js'
 
 /** Default width of the changed-files tree, also used by the reset gesture. */
 const DEFAULT_TREE_WIDTH = 260
@@ -213,6 +213,7 @@ export function ChangesPanel(props) {
   const [commitBusy, setCommitBusy] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [reloadToken, setReloadToken] = useState(0)
+  const [fileMenu, setFileMenu] = useState(null)
   const [toast, setToast] = useState(null)
   const HostToast = primitives?.Toast
   const RefreshIcon = primitives?.IconRefreshOutlineRegular
@@ -346,6 +347,55 @@ export function ChangesPanel(props) {
     return true
   })
   const scoped = filesFor(scope)
+  /** Copy text, falling back to a hidden textarea when the clipboard is denied. */
+  const copyText = async (text) => {
+    try {
+      if (navigator.clipboard?.writeText !== undefined) {
+        await navigator.clipboard.writeText(text)
+        return
+      }
+    } catch {
+      // Fall through to the manual path.
+    }
+    const area = document.createElement('textarea')
+    area.value = text
+    document.body.appendChild(area)
+    area.select()
+    document.execCommand('copy')
+    area.remove()
+  }
+
+  /** Run one context action for a changed file. */
+  const runFileAction = async (action, path) => {
+    setFileMenu(null)
+    console.info('[code-viewer] file action', {
+      action,
+      path,
+      hasCallback: typeof props.onAddToChat === 'function',
+      hasInsert: typeof props.inputActions?.insertQuote === 'function',
+    })
+    if (sessionId === null) return
+    try {
+      if (action === 'relative') {
+        await copyText(path)
+        return
+      }
+      // A path reference is enough for the chat: the model reads the file itself.
+      if (action === 'chat') {
+        const insert = props.onAddToChat ?? (text => props.inputActions?.insertQuote?.(text))
+        const applied = insert?.(path)
+        console.info('[code-viewer] quoted path', { path, applied })
+        return
+      }
+      const file = await readFileOf(sessionId, path)
+      if (action === 'path') await copyText(file.absolutePath)
+      else if (action === 'content') await copyText(file.text)
+      else if (action === 'reveal') await revealFileOf(sessionId, path)
+    } catch (error) {
+      console.warn('[code-viewer] changes file action failed', action, error)
+    }
+  }
+
   // Copy the same content the row shows: the patch without git's own headers.
   const copyDiff = async (path) => {
     if (sessionId === null) return
@@ -524,7 +574,16 @@ export function ChangesPanel(props) {
 
   /** One file row of the changed-files tree. */
   const renderTreeFile = (file, depth) => (
-    <div key={file.path} className="cv-changes-tree-file" style={{ paddingLeft: `${22 + depth * 14}px` }}>
+    <div key={file.path} className="cv-changes-tree-file" style={{ paddingLeft: `${22 + depth * 14}px` }}
+      onContextMenuCapture={(event) => {
+        event.preventDefault()
+        event.stopPropagation()
+        setFileMenu({
+          path: file.path,
+          x: Math.min(event.clientX, window.innerWidth - 220),
+          y: Math.min(event.clientY, window.innerHeight - 220),
+        })
+      }}>
       <input type="checkbox" className="cv-changes-tree-check" checked={!unchecked.has(file.path)}
         onChange={() => toggleFile(file.path)} aria-label={file.path} />
       <button type="button" className="cv-changes-tree-open" title={file.path} onClick={() => focusRow(file.path)}>
@@ -725,6 +784,26 @@ export function ChangesPanel(props) {
           </div>
           )
         : null}
+      {fileMenu === null
+        ? null
+        : (
+          <>
+            <div className="cv-files-menu-backdrop" onClick={() => setFileMenu(null)} />
+            <div className="cv-files-menu" style={{ left: `${fileMenu.x}px`, top: `${fileMenu.y}px` }} role="menu">
+              {[
+                ['chat', t('addToChat')],
+                ['reveal', t('revealInFinder')],
+                ['path', t('copyPath')],
+                ['relative', t('copyRelativePath')],
+                ['content', t('copyFileContent')],
+              ].map(([action, label]) => (
+                <button key={action} type="button" className="cv-files-menu-item" role="menuitem"
+                  onPointerDown={(event) => { event.preventDefault(); event.stopPropagation() }}
+                  onClick={(event) => { event.stopPropagation(); void runFileAction(action, fileMenu.path) }}>{label}</button>
+              ))}
+            </div>
+          </>
+          )}
       {toast === null
         ? null
         : primitives?.Toast === undefined

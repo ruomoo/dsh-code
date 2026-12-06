@@ -79,7 +79,7 @@ function FileIcon({ name }) {
  * @param {(path: string, mode: 'preview' | 'permanent') => void} props.onOpen
  * @param {(key: string) => string} props.t
  */
-export function FileTree({
+export function FileTree({ onContextMenu, 
   entries,
   expanded,
   gitMarks,
@@ -112,7 +112,9 @@ export function FileTree({
         const children = isDir && open !== undefined && open.loading !== true && open.error === undefined && Array.isArray(open.entries)
         return (
           <li key={entry.path} className="cv-files-item">
-            <div className={[
+            <div
+              onContextMenuCapture={(event) => onContextMenu?.(entry, event)}
+              className={[
               'cv-files-row',
               isCurrent ? 'cv-files-current' : '',
               isPreview ? 'cv-files-preview' : '',

@@ -91,6 +91,14 @@ body:not([data-ds-dark-theme]) .cv-files { --cv-git-modified: #895503; --cv-git-
 .cv-files-git-D { color: var(--cv-git-deleted); }
 .cv-files-git-R, .cv-files-git-C { color: var(--cv-git-renamed); }
 .cv-files-git-dir { color: var(--cv-git-modified); }
+.cv-files-menu-backdrop { position: fixed; inset: 0; z-index: 1000; }
+.cv-files-menu { position: fixed; z-index: 1001; min-width: 200px; padding: 4px;
+  border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-layer-3);
+  border: 1px solid var(--dsw-alias-border-l2); box-shadow: var(--dsw-elevation-prominent); }
+.cv-files-menu-item { display: block; width: 100%; padding: 5px 8px; border: 0; border-radius: var(--dsw-radius-sm);
+  background: transparent; color: var(--dsw-alias-label-primary); font: inherit;
+  font-size: var(--cv-font-control); text-align: left; cursor: pointer; }
+.cv-files-menu-item:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .cv-files-note { margin: 0; padding: 3px 10px; color: var(--dsw-alias-label-tertiary); font-size: var(--cv-font-meta); }
 
 /* Host navigator is a single-seat factory — hide it next to our in-body tree.

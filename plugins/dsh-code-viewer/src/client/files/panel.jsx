@@ -6,6 +6,7 @@ import { fileAddress, listDirectory, parseAddress } from '../requests.js'
 import { EYE_OFF_SVG, EYE_SVG } from './eye-icons.js'
 import { gitStatus } from './git.js'
 import { currentPreview, openFile } from './open.js'
+import { readFileOf, revealFileOf } from '../requests.js'
 import { whenRemote } from './remote.js'
 import { FileTree } from './tree.jsx'
 
@@ -157,6 +158,7 @@ export function createFilesPanel({ ctx, page = false }) {
     const [gitManaged, setGitManaged] = useState(() => (sameSession ? cache.gitManaged : false))
     const [gitMarks, setGitMarks] = useState(() => (sameSession ? cache.gitMarks : {}))
     const [query, setQuery] = useState('')
+    const [menu, setMenu] = useState(null)
     const [width, setWidth] = useState(readFilesWidth)
     const widthRef = useRef(width)
     widthRef.current = width
@@ -375,6 +377,54 @@ export function createFilesPanel({ ctx, page = false }) {
       setPreviewPath(result === 'preview' ? path : null)
     }, [ctx.sidebarRight, info?.panel, page, props.onOpen, sessionId])
 
+    /** Copy one string, falling back to a hidden textarea when the API is denied. */
+    const copyText = async (text) => {
+      try {
+        if (navigator.clipboard?.writeText !== undefined) {
+          await navigator.clipboard.writeText(text)
+          return true
+        }
+      } catch {
+        // Fall through to the manual path.
+      }
+      const area = document.createElement('textarea')
+      area.value = text
+      document.body.appendChild(area)
+      area.select()
+      const ok = document.execCommand('copy')
+      area.remove()
+      return ok
+    }
+
+    /** Run one context-menu action for the clicked entry. */
+    const runAction = async (action, entry) => {
+      setMenu(null)
+      if (sessionId === null) return
+      try {
+        if (action === 'relative') {
+          await copyText(entry.path)
+          return
+        }
+        if (action === 'chat') {
+          props.onAddToChat?.(entry.path)
+          return
+        }
+        const file = await readFileOf(sessionId, entry.path)
+        if (action === 'path') {
+          await copyText(file.absolutePath)
+        } else if (action === 'content') {
+          await copyText(file.text)
+        } else if (action === 'reveal') {
+          await revealFileOf(sessionId, entry.path)
+        } else if (action === 'chat') {
+          // A path reference is enough: the model can read the file itself.
+          props.onAddToChat?.(entry.path)
+        }
+      } catch (error) {
+        console.warn('[code-viewer] file action failed', action, error)
+      }
+    }
+
     const filtered = query.trim().length === 0
       ? rootEntries
       : (() => {
@@ -437,8 +487,36 @@ export function createFilesPanel({ ctx, page = false }) {
           currentPath={currentPathOf(info)}
           onToggle={onToggle}
           onOpen={onOpen}
+          onContextMenu={(entry, event) => {
+            event.preventDefault()
+            event.stopPropagation()
+            setMenu({
+              entry,
+              x: Math.min(event.clientX, window.innerWidth - 220),
+              y: Math.min(event.clientY, window.innerHeight - 220),
+            })
+          }}
           t={t}
         />
+        {menu === null
+          ? null
+          : (
+            <>
+              <div className="cv-files-menu-backdrop" onClick={() => setMenu(null)} />
+              <div className="cv-files-menu" style={{ left: `${menu.x}px`, top: `${menu.y}px` }} role="menu">
+                {[
+                  ['chat', t('addToChat')],
+                  ['reveal', t('revealInFinder')],
+                  ['path', t('copyPath')],
+                  ['relative', t('copyRelativePath')],
+                  ['content', t('copyFileContent')],
+                ].map(([action, label]) => (
+                  <button key={action} type="button" className="cv-files-menu-item" role="menuitem"
+                    onClick={() => { void runAction(action, menu.entry) }}>{label}</button>
+                ))}
+              </div>
+            </>
+            )}
       </div>
     )
   }
