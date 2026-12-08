@@ -4,7 +4,7 @@
  * selected row.
  */
 import { React, primitives } from '../context.js'
-import { branchesOf, changesOf, checkout, commitChanges, diffTextOf, fileAddress, readFileOf, revealFileOf } from '../requests.js'
+import { branchesOf, changesOf, checkout, commitDiffOf, commitFilesOf, commitsOf, commitChanges, diffTextOf, fileAddress, readFileOf, revealFileOf } from '../requests.js'
 
 /** Default width of the changed-files tree, also used by the reset gesture. */
 const DEFAULT_TREE_WIDTH = 260
@@ -130,6 +130,33 @@ function contentLines(text) {
   return text.split('\n').filter(line => !PATCH_HEADERS.some(prefix => line.startsWith(prefix)))
 }
 
+/**
+ * Commit timestamp, formatted with Intl so it follows the host language:
+ * today → "10:23", this week → "周三 10:23", this year → "12-06", older → "2025-12-06".
+ * @param {number} ms - commit time in milliseconds.
+ * @returns {{ text: string, full: string }} compact label plus the full value.
+ */
+function formatCommitTime(ms) {
+  const locale = document.documentElement.lang || navigator.language || 'en'
+  const then = new Date(ms)
+  const now = new Date()
+  const monthDay = new Intl.DateTimeFormat(locale, { month: '2-digit', day: '2-digit' })
+  const withYear = new Intl.DateTimeFormat(locale, { year: 'numeric', month: '2-digit', day: '2-digit' })
+  const time = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' })
+  const full = new Intl.DateTimeFormat(locale, {
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+  }).format(then)
+  const sameDay = then.toDateString() === now.toDateString()
+  if (sameDay) return { text: time.format(then), full }
+  const days = (now.getTime() - ms) / 86400000
+  if (days < 7) {
+    const weekday = new Intl.DateTimeFormat(locale, { weekday: 'short' }).format(then)
+    return { text: `${weekday} ${time.format(then)}`, full }
+  }
+  if (then.getFullYear() === now.getFullYear()) return { text: monthDay.format(then), full }
+  return { text: withYear.format(then), full }
+}
+
 /** Status letter to the class that colours it like VS Code. */
 function statusClass(status) {
   return `cv-changes-status cv-changes-${status === 'U' ? 'U' : status}`
@@ -140,9 +167,9 @@ function statusClass(status) {
  * @param {object} props - session, path, and copy.
  * @returns {object} the diff block.
  */
-function DiffBlock({ sessionId, path, t, added = null, removed = null, mtime = null, reloadToken = 0 }) {
+function DiffBlock({ sessionId, path, t, added = null, removed = null, mtime = null, reloadToken = 0, commitHash = null }) {
   const { useEffect, useState } = React
-  const key = `${sessionId}:${path}`
+  const key = `${sessionId}:${commitHash ?? ''}:${path}`
   const cached = diffCache.get(key)
   const [state, setState] = useState(() => (cached === undefined
     ? { loading: true, lines: [], error: null }
@@ -150,8 +177,19 @@ function DiffBlock({ sessionId, path, t, added = null, removed = null, mtime = n
   useEffect(() => {
     if (reloadToken === 0 && diffCache.has(key)) return undefined
     let cancelled = false
-    diffTextOf(sessionId, path).then((result) => {
+    const load = commitHash === null
+      ? diffTextOf(sessionId, path)
+      : commitDiffOf(sessionId, commitHash, path)
+    load.then((result) => {
       if (cancelled) return
+      if (commitHash !== null) {
+        console.info('[code-viewer] commit diff result', {
+          hash: commitHash,
+          path,
+          length: (result.text ?? '').length,
+          hunks: (result.text ?? '').includes('@@'),
+        })
+      }
       const lines = contentLines(result.text ?? '')
       if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop()
       diffCache.set(key, { lines, added, removed, mtime })
@@ -160,7 +198,7 @@ function DiffBlock({ sessionId, path, t, added = null, removed = null, mtime = n
       if (!cancelled) setState({ loading: false, lines: [], error: String(error?.message ?? error) })
     })
     return () => { cancelled = true }
-  }, [key, sessionId, path, added, removed, mtime, reloadToken])
+  }, [key, sessionId, path, added, removed, mtime, reloadToken, commitHash])
 
   if (state.loading) return <div className="cv-diff-inline"><div className="cv-files-note">{t('loading')}</div></div>
   if (state.error !== null) return <div className="cv-diff-inline"><div className="cv-files-note">{state.error}</div></div>
@@ -214,6 +252,15 @@ export function ChangesPanel(props) {
   const [refreshing, setRefreshing] = useState(false)
   const [reloadToken, setReloadToken] = useState(0)
   const [fileMenu, setFileMenu] = useState(null)
+  const [history, setHistory] = useState({ items: [], hasMore: false, loading: false })
+  // Placement of the hover submenu: it flips left when the pane is narrow.
+  const [submenu, setSubmenu] = useState({ side: 'right', width: 420, left: 0, top: 0 })
+  // Hover-intent: a short grace period keeps the submenu alive while the pointer
+  // crosses the gap, without requiring a click to pin it.
+  const [historyOpen, setHistoryOpen] = useState(false)
+  // The commit being inspected: its files replace the work-tree view.
+  const [commitView, setCommitView] = useState(null)
+  const historyTimer = useRef(0)
   const [toast, setToast] = useState(null)
   const HostToast = primitives?.Toast
   const HostTooltip = primitives?.Tooltip
@@ -352,6 +399,23 @@ export function ChangesPanel(props) {
     return true
   })
   const scoped = filesFor(scope)
+  /**
+   * Place the submenu with fixed coordinates so it escapes the menu's own box
+   * (no clipping, no dependency on the pane's width) and flip left when the
+   * right edge of the window is close.
+   */
+  const placeSubmenu = (anchor) => {
+    const rect = anchor.getBoundingClientRect()
+    const gap = 10
+    const rightSpace = window.innerWidth - rect.right - gap
+    const leftSpace = rect.left - gap
+    const side = rightSpace >= 280 || rightSpace >= leftSpace ? 'right' : 'left'
+    const available = Math.max(side === 'right' ? rightSpace : leftSpace, 220)
+    const width = Math.min(480, available)
+    const left = side === 'right' ? rect.right + gap : rect.left - width - gap
+    setSubmenu({ side, width, left, top: rect.top - 4 })
+  }
+
   /** Copy text, falling back to a hidden textarea when the clipboard is denied. */
   const copyText = async (text) => {
     try {
@@ -425,7 +489,38 @@ export function ChangesPanel(props) {
     }
   }
 
+  /** Inspect one commit: its files replace the work-tree lists, read-only. */
+  const openCommit = async (commit) => {
+    if (sessionId === null) return
+    setHistoryOpen(false)
+    setScopeOpen(false)
+    try {
+      const result = await commitFilesOf(sessionId, commit.hash)
+      setCommitView({ hash: commit.hash, subject: commit.subject, files: result.files })
+    } catch (error) {
+      console.warn('[code-viewer] commit inspection failed', error)
+    }
+  }
+
+  const closeCommit = () => setCommitView(null)
+
   /** Refetch the whole panel: list, branch, and every diff. */
+  // Committed history is paged: ten per page, "more" appends the next window.
+  const loadHistory = useCallback(async (skip) => {
+    if (sessionId === null) return
+    setHistory(previous => ({ ...previous, loading: true }))
+    try {
+      const page = await commitsOf(sessionId, { limit: 10, skip })
+      setHistory(previous => ({
+        items: skip === 0 ? page.commits : [...previous.items, ...page.commits],
+        hasMore: page.hasMore,
+        loading: false,
+      }))
+    } catch {
+      setHistory(previous => ({ ...previous, loading: false }))
+    }
+  }, [sessionId])
+
   const refreshAll = async () => {
     if (sessionId === null || refreshing) return
     setRefreshing(true)
@@ -501,13 +596,16 @@ export function ChangesPanel(props) {
   const added = scoped.reduce((total, file) => total + (file.added ?? 0), 0)
   const removed = scoped.reduce((total, file) => total + (file.removed ?? 0), 0)
   const ordered = [...scoped].sort((left, right) => byTreeOrder(left.path, right.path))
-  const tree = buildTree(ordered)
+  const viewFiles = commitView === null ? ordered : [...commitView.files].sort((a, b) => byTreeOrder(a.path, b.path))
+  const tree = buildTree(viewFiles)
   const selectedCount = scoped.filter(file => !unchecked.has(file.path)).length
-  const allCollapsed = ordered.length > 0 && ordered.every(file => collapsed.has(file.path))
+  // "All" follows what the list currently shows: a commit's files while
+  // inspecting one, the scoped work-tree files otherwise.
+  const allCollapsed = viewFiles.length > 0 && viewFiles.every(file => collapsed.has(file.path))
 
   /** Expand or collapse every file's diff at once. */
   const toggleAll = () => {
-    setCollapsed(allCollapsed ? new Set() : new Set(ordered.map(file => file.path)))
+    setCollapsed(allCollapsed ? new Set() : new Set(viewFiles.map(file => file.path)))
   }
 
   /** One file row: chevron for its diff, the path, stats, and the copy button. */
@@ -556,7 +654,8 @@ export function ChangesPanel(props) {
       <div key={node.path}>
         <div className="cv-changes-tree-dir" style={{ paddingLeft: `${8 + depth * 14}px` }}>
         <input type="checkbox" className="cv-changes-tree-check"
-          checked={pathsUnder(node).every(path => !unchecked.has(path))}
+          checked={commitView === null ? pathsUnder(node).every(path => !unchecked.has(path)) : true}
+          disabled={commitView !== null}
           onChange={() => toggleDir(node)} aria-label={node.path} />
         <button type="button" className="cv-changes-tree-dirbtn"
           aria-expanded={open} onClick={() => setClosedDirs((current) => {
@@ -589,7 +688,9 @@ export function ChangesPanel(props) {
           y: Math.min(event.clientY, window.innerHeight - 220),
         })
       }}>
-      <input type="checkbox" className="cv-changes-tree-check" checked={!unchecked.has(file.path)}
+      <input type="checkbox" className="cv-changes-tree-check"
+        checked={commitView === null ? !unchecked.has(file.path) : true}
+        disabled={commitView !== null}
         onChange={() => toggleFile(file.path)} aria-label={file.path} />
       <button type="button" className="cv-changes-tree-open" title={file.path} onClick={() => focusRow(file.path)}>
         <span className={statusClass(file.status)}>{file.status}</span>
@@ -600,7 +701,7 @@ export function ChangesPanel(props) {
 
   const renderTreeNode = (node, depth) => (node.children.size > 0 ? renderTreeDir(node, depth) : renderTreeFile(node.file, depth))
 
-  const renderFile = (file) => {
+  const renderFile = (file, commitHash = null) => {
     const expanded = !collapsed.has(file.path)
     return (
       <div key={file.path} className="cv-changes-entry">
@@ -636,8 +737,9 @@ export function ChangesPanel(props) {
           </button>
         </div>
         {expanded && sessionId !== null
-          ? <DiffBlock sessionId={sessionId} path={file.path} t={t}
-              added={file.added} removed={file.removed} mtime={file.mtime} reloadToken={reloadToken} />
+          ? <DiffBlock key={`${file.path}:${reloadToken}:${commitHash ?? ''}`} sessionId={sessionId} path={file.path} t={t}
+              added={file.added} removed={file.removed} mtime={file.mtime} reloadToken={reloadToken}
+              commitHash={commitHash} />
           : null}
       </div>
     )
@@ -652,12 +754,20 @@ export function ChangesPanel(props) {
             <path d="m6.5 4.5 3.5 3.5-3.5 3.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         </button>
-        <span className="cv-changes-scope-wrap">
-          <button type="button" className="cv-changes-scope" onClick={() => setScopeOpen(open => !open)}>
-            {t(scope === 'all' ? 'uncommitted' : scope)}
-            <span className="cv-changes-scope-count">{scoped.length}</span>
-            {added > 0 ? <span className="cv-changes-add">+{added}</span> : null}
-            {removed > 0 ? <span className="cv-changes-del">−{removed}</span> : null}
+                    <span className="cv-changes-scope-wrap">
+          <button type="button" className={`cv-changes-scope${commitView === null ? '' : ' cv-changes-scope-commit'}`}
+            title={commitView === null ? undefined : commitView.subject}
+            onClick={() => setScopeOpen(open => !open)}>
+            <span className="cv-changes-scope-label">
+              {commitView === null ? t(scope === 'all' ? 'uncommitted' : scope) : commitView.subject}
+            </span>
+            <span className="cv-changes-scope-count">{commitView === null ? scoped.length : commitView.files.length}</span>
+            {(commitView === null ? added : commitView.files.reduce((total, file) => total + (file.added ?? 0), 0)) > 0
+              ? <span className="cv-changes-add">+{commitView === null ? added : commitView.files.reduce((total, file) => total + (file.added ?? 0), 0)}</span>
+              : null}
+            {(commitView === null ? removed : commitView.files.reduce((total, file) => total + (file.removed ?? 0), 0)) > 0
+              ? <span className="cv-changes-del">−{commitView === null ? removed : commitView.files.reduce((total, file) => total + (file.removed ?? 0), 0)}</span>
+              : null}
             <svg width="10" height="10" viewBox="0 0 16 16" fill="none" aria-hidden="true">
               <path d="m4.5 6.5 3.5 3.5 3.5-3.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
@@ -673,8 +783,8 @@ export function ChangesPanel(props) {
                     const minus = files.reduce((total, file) => total + (file.removed ?? 0), 0)
                     return (
                       <button key={value} type="button"
-                        className={`cv-changes-menu-item${scope === value ? ' cv-changes-menu-current' : ''}`}
-                        onClick={() => { setScope(value); setScopeOpen(false) }}>
+                        className={`cv-changes-menu-item${scope === value && commitView === null ? ' cv-changes-menu-current' : ''}`}
+                        onClick={() => { setCommitView(null); setScope(value); setScopeOpen(false) }}>
                         <span className="cv-changes-menu-label">{t(key)}</span>
                         <span className="cv-changes-menu-count">{files.length}</span>
                         {plus > 0 ? <span className="cv-changes-add">+{plus}</span> : null}
@@ -682,6 +792,53 @@ export function ChangesPanel(props) {
                       </button>
                     )
                   })}
+                  <div className="cv-changes-menu-divider" role="separator" />
+                  <div className={`cv-changes-sub-wrap${historyOpen ? ' cv-submenu-open' : ''}`}
+                    onPointerEnter={(event) => {
+                      window.clearTimeout(historyTimer.current)
+                      // Coordinates first: the submenu must never render at 0,0.
+                      placeSubmenu(event.currentTarget)
+                      setHistoryOpen(true)
+                      if (history.items.length === 0) void loadHistory(0)
+                    }}
+                    onPointerLeave={() => {
+                      window.clearTimeout(historyTimer.current)
+                      historyTimer.current = window.setTimeout(() => setHistoryOpen(false), 260)
+                    }}>
+                    <button type="button" className="cv-changes-menu-item cv-changes-menu-parent"
+                      onClick={() => { if (history.items.length === 0) void loadHistory(0) }}>
+                      <span className="cv-changes-menu-label">{t('committed')}</span>
+                      <svg width="10" height="10" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                        <path d="m6.5 4.5 3.5 3.5-3.5 3.5" stroke="currentColor" strokeWidth="1.5"
+                          strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                    </button>
+                    <div className={`cv-changes-submenu${submenu.side === 'left' ? ' cv-submenu-left' : ''}`} role="menu"
+                      style={{ left: `${submenu.left}px`, top: `${submenu.top}px`, width: `${submenu.width}px` }}>
+                      {history.items.map(commit => (
+                        <button key={commit.hash} type="button"
+                          className={`cv-commit${commitView?.hash === commit.hash ? ' cv-commit-current' : ''}`}
+                          title={`${commit.hash} · ${commit.subject}`}
+                          onClick={() => { void openCommit(commit) }}>
+                          <span className="cv-commit-subject">{commit.subject}</span>
+                          <span className="cv-commit-time" title={formatCommitTime(commit.time).full}>
+                            {formatCommitTime(commit.time).text}
+                          </span>
+                        </button>
+                      ))}
+                      {history.items.length === 0 && !history.loading
+                        ? <div className="cv-commit-empty">{t('noChanges')}</div>
+                        : null}
+                      {history.hasMore
+                        ? (
+                          <button type="button" className="cv-commit-more" disabled={history.loading}
+                            onClick={() => { void loadHistory(history.items.length) }}>
+                            {history.loading ? t('loading') : t('loadMore')}
+                          </button>
+                          )
+                        : null}
+                    </div>
+                  </div>
                 </div>
               </>
             )
@@ -731,12 +888,12 @@ export function ChangesPanel(props) {
             </button>
           ))}
           <button type="button" className="cv-changes-commit-main"
-            disabled={commitBusy || selectedCount === 0}
+            disabled={commitBusy || selectedCount === 0 || commitView !== null}
             title={selectedCount === 0 ? t('needSelection') : t('commitAndPush')}
             onClick={() => { void runCommit({ mode: 'commit-push' }) }}>
             {t('commitAndPush')}
           </button>
-          <button type="button" className="cv-changes-commit-more" disabled={commitBusy || selectedCount === 0}
+          <button type="button" className="cv-changes-commit-more" disabled={commitBusy || selectedCount === 0 || commitView !== null}
             title={t('moreActions')} onClick={() => setCommitOpen(open => !open)}>
             <svg width="10" height="10" viewBox="0 0 16 16" fill="none" aria-hidden="true">
               <path d="m4.5 6.5 3.5 3.5 3.5-3.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
@@ -772,7 +929,9 @@ export function ChangesPanel(props) {
         : null}
       <div className="cv-changes-split" ref={splitRef}>
         <div className="cv-changes-list" ref={listRef}>
-          {ordered.map(file => renderFile(file))}
+          {commitView === null
+            ? ordered.map(file => renderFile(file))
+            : commitView.files.map(file => renderFile(file, commitView.hash))}
         </div>
         <aside className="cv-changes-tree" style={{ flex: `0 0 ${Math.round(treeWidth)}px` }}>
           {/* Overlay handle on the tree's left edge: a reliable drag target. */}

@@ -16,6 +16,9 @@ export const ROUTES = {
   diff: '/plugin/code-viewer/diff',
   changes: '/plugin/code-viewer/changes',
   read: '/plugin/code-viewer/read',
+  commits: '/plugin/code-viewer/commits',
+  commitFiles: '/plugin/code-viewer/commit-files',
+  commitDiff: '/plugin/code-viewer/commit-diff',
   reveal: '/plugin/code-viewer/reveal',
   diffText: '/plugin/code-viewer/diff-text',
   branches: '/plugin/code-viewer/branches',
@@ -230,4 +233,35 @@ export function readFileOf(sessionId, filePath) {
  */
 export function revealFileOf(sessionId, filePath) {
   return queryHost(ROUTES.reveal, { sessionId, filePath })
+}
+
+/**
+ * Read a page of recent commits.
+ * @param {string} sessionId - session that owns the workspace.
+ * @param {{ limit?: number, skip?: number }} options - page window.
+ * @returns {Promise<{ managed: boolean, commits: object[], hasMore: boolean }>} the page.
+ */
+export function commitsOf(sessionId, { limit = 10, skip = 0 } = {}) {
+  return queryHost(ROUTES.commits, { sessionId, limit, skip })
+}
+
+/**
+ * Files changed by one commit.
+ * @param {string} sessionId - session that owns the workspace.
+ * @param {string} hash - commit hash.
+ * @returns {Promise<{ files: object[] }>} the commit's files.
+ */
+export function commitFilesOf(sessionId, hash) {
+  return queryHost(ROUTES.commitFiles, { sessionId, hash })
+}
+
+/**
+ * One file's patch inside a commit.
+ * @param {string} sessionId - session that owns the workspace.
+ * @param {string} hash - commit hash.
+ * @param {string} filePath - workspace-relative path.
+ * @returns {Promise<{ text: string }>} the patch text.
+ */
+export function commitDiffOf(sessionId, hash, filePath) {
+  return queryHost(ROUTES.commitDiff, { sessionId, hash, filePath })
 }

@@ -200,7 +200,11 @@ body:not([data-ds-dark-theme]) .dsh-code-viewer .cv-editor {
   border: 0; border-radius: var(--dsw-radius-sm); background: transparent;
   color: var(--dsw-alias-label-secondary); font: inherit; cursor: pointer; }
 .cv-changes-scope:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
-.cv-changes-scope-menu { left: 0; right: auto; top: calc(100% + 4px); min-width: 140px; }
+/* Compound selector so it wins over the base .cv-changes-menu overflow rule:
+   the hover submenu must escape the box, and the short list needs no scroll. */
+.cv-changes-menu.cv-changes-scope-menu {
+  left: 0; right: auto; top: calc(100% + 4px); min-width: 160px;
+  overflow: visible; max-height: none; }
 .cv-changes-branch-wrap { position: relative; }
 .cv-changes-branch { display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px;
   border: 0; border-radius: var(--dsw-radius-sm); background: transparent; color: var(--dsw-alias-label-tertiary);
@@ -219,7 +223,9 @@ body:not([data-ds-dark-theme]) .dsh-code-viewer .cv-editor {
 .cv-changes-scope-count { color: var(--dsw-alias-label-tertiary); font-size: var(--cv-font-meta); }
 .cv-changes-menu-item:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .cv-changes-menu-current { color: var(--dsw-alias-link); font-weight: 600; }
-.cv-changes-commit-actions { position: relative; display: flex; flex: 0 0 auto; align-items: center; gap: 6px; margin-left: auto; }
+.cv-changes-commit-actions { position: relative; display: flex; flex: 0 0 auto; align-items: center; gap: 0; margin-left: auto; }
+/* The split button is flush; the refresh icon keeps its own breathing room. */
+.cv-changes-commit-actions .cv-changes-refresh { margin-right: 6px; }
 .cv-changes-refresh { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px;
   padding: 0; border: 0; border-radius: var(--dsw-radius-md); background: transparent;
   color: var(--dsw-alias-label-tertiary); cursor: pointer; }
@@ -238,11 +244,12 @@ body:not([data-ds-dark-theme]) .dsh-code-viewer .cv-editor {
 .cv-changes-commit-main { height: 26px; padding: 0 10px; border-radius: var(--dsw-radius-md) 0 0 var(--dsw-radius-md);
   border: 1px solid var(--dsw-alias-border-l2); border-right: 0;
   background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary);
-  font: inherit; font-weight: 600; cursor: pointer; }
+  font: inherit; font-size: var(--cv-font-meta); font-weight: 600; cursor: pointer; }
 .cv-changes-commit-main:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .cv-changes-commit-main:disabled { opacity: .6; cursor: default; }
 .cv-changes-commit-more { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 26px;
-  border: 1px solid var(--dsw-alias-border-l2); border-radius: 0 var(--dsw-radius-md) var(--dsw-radius-md) 0;
+  border: 1px solid var(--dsw-alias-border-l2); border-left: 0;
+  border-radius: 0 var(--dsw-radius-md) var(--dsw-radius-md) 0;
   background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); cursor: pointer; }
 .cv-changes-commit-more:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .cv-changes-commit-menu { right: 0; left: auto; top: calc(100% + 4px); min-width: 200px; }
@@ -263,6 +270,54 @@ body:not([data-ds-dark-theme]) .dsh-code-viewer .cv-editor {
 .cv-changes-split { display: flex; flex: 1 1 auto; min-height: 0; }
 .cv-changes-list { flex: 1 1 auto; min-width: 0; overflow: auto; padding: 6px 0 16px; }
 /* A wide invisible hit area around a thin visible line. */
+/* Commit mode: the scope button shows the commit subject instead of a scope. */
+.cv-changes-scope-commit { max-width: min(42vw, 420px); overflow: hidden; }
+.cv-changes-scope-label { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.cv-changes-commit-chip { display: inline-flex; align-items: center; gap: 6px; margin-left: auto;
+  height: 24px; padding: 0 8px; border-radius: var(--dsw-radius-sm);
+  border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-secondary); font: inherit; font-size: var(--cv-font-meta); cursor: pointer; }
+.cv-changes-commit-chip:hover { color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-interactive-bg-hover); }
+.cv-changes-commit-chip-x { opacity: .7; }
+.cv-changes-menu-divider { height: 1px; margin: 4px 2px; background: var(--dsw-alias-border-l1); }
+/* "已提交" opens a hover submenu to the right instead of replacing the list. */
+.cv-changes-sub-wrap { position: relative; }
+.cv-changes-menu-parent { justify-content: space-between; }
+.cv-changes-menu-parent svg { color: var(--dsw-alias-label-tertiary); flex: 0 0 auto; }
+.cv-changes-submenu { display: none; position: fixed; z-index: 1002;
+  width: min(480px, 60vw); max-height: 60vh; overflow: auto; padding: 4px;
+  border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-layer-3);
+  border: 1px solid var(--dsw-alias-border-l2); box-shadow: var(--dsw-elevation-prominent); }
+.cv-changes-sub-wrap.cv-submenu-open .cv-changes-submenu { display: block; }
+/* Invisible bridge across the gap: moving the pointer into the submenu must not
+   leave the wrapper, or :hover ends and the menu vanishes mid-travel. */
+.cv-changes-submenu::before { content: ''; position: absolute; top: 0; bottom: 0;
+  left: -18px; width: 18px; }
+.cv-changes-submenu.cv-submenu-left::before { left: auto; right: -18px; }
+.cv-commit-empty { padding: 6px 8px; color: var(--dsw-alias-label-tertiary); font-size: var(--cv-font-meta); }
+/* Commit history list (已提交 scope). */
+.cv-commit { display: flex; align-items: baseline; gap: 10px; width: 100%;
+  box-sizing: border-box; padding: 5px 8px; border-radius: var(--dsw-radius-md);
+  font-size: var(--cv-font-control); text-align: left;
+  /* Reset the host button chrome: these rows read as list items, not buttons. */
+  appearance: none; -webkit-appearance: none; border: 0;
+  background: transparent !important; box-shadow: none; color: inherit; font-family: inherit;
+  cursor: pointer; }
+.cv-commit:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.cv-commit-current { background: var(--dsw-alias-interactive-bg-active); }
+.cv-commit-current .cv-commit-subject { color: var(--dsw-alias-link); font-weight: 600; }
+.cv-commit-subject { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; color: var(--dsw-alias-label-primary); }
+.cv-commit-time { flex: 0 0 76px; text-align: right; color: var(--dsw-alias-label-tertiary);
+  font-size: var(--cv-font-meta); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cv-commit-more { display: block; width: 100%; margin: 6px 0 0; height: 32px;
+  border: 0; border-radius: var(--dsw-radius-sm); background: transparent;
+  color: var(--dsw-alias-label-secondary); font: inherit;
+  font-size: var(--cv-font-meta); letter-spacing: .02em; cursor: pointer; }
+.cv-commit-more:hover { background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary); }
+.cv-commit-more:disabled { opacity: .6; cursor: default; }
 .cv-changes-tree { position: relative; }
 .cv-changes-splitter { position: absolute; top: 0; bottom: 0; left: -10px; width: 20px;
   z-index: 2; cursor: col-resize; background: transparent; touch-action: none; }
@@ -282,6 +337,14 @@ body:not([data-ds-dark-theme]) .dsh-code-viewer .cv-editor {
 .cv-changes-tree-check:checked {
   border-color: transparent;
   background-color: var(--dsw-alias-state-business-primary, #4d6bfe);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.6 8.4l2.9 2.9 5.9-6.2' fill='none' stroke='%23ffffff' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: center; background-size: 100% 100%; }
+/* Read-only (commit inspection): the boxes stay checked but read as disabled. */
+.cv-changes-tree-check:disabled { cursor: default; opacity: .5;
+  border-color: var(--dsw-alias-border-l2); }
+.cv-changes-tree-check:disabled:hover { border-color: var(--dsw-alias-border-l2); }
+.cv-changes-tree-check:disabled:checked {
+  background-color: var(--dsw-alias-label-tertiary);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.6 8.4l2.9 2.9 5.9-6.2' fill='none' stroke='%23ffffff' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   background-repeat: no-repeat; background-position: center; background-size: 100% 100%; }
 .cv-changes-tree-dirbtn, .cv-changes-tree-open { display: flex; flex: 1 1 0%; align-items: center; gap: 6px;
@@ -470,6 +533,8 @@ const en = {
   changes: 'Changes',
   changesGuide: 'Review the workspace changes before committing',
   addToChat: 'Add to chat',
+  backToWorktree: 'Back to uncommitted changes',
+  loadMore: 'Load more',
   mdPreview: 'Preview',
   mdSource: 'Source',
   revealInFinder: 'Reveal in Finder',
@@ -540,6 +605,8 @@ const zh = {
   changes: '变更',
   changesGuide: '查看工作区未提交的变更',
   addToChat: '添加到对话',
+  backToWorktree: '返回未提交变更',
+  loadMore: '加载更多',
   mdPreview: '预览',
   mdSource: '源码',
   revealInFinder: '在 Finder 中显示',
@@ -632,6 +699,8 @@ const de = {
   changes: 'Änderungen',
   changesGuide: 'Nicht committete Änderungen im Arbeitsbereich ansehen',
   addToChat: 'Zum Chat hinzufügen',
+  backToWorktree: 'Zurück zu den nicht committeten Änderungen',
+  loadMore: 'Mehr laden',
   mdPreview: 'Vorschau',
   mdSource: 'Quelltext',
   revealInFinder: 'Im Finder zeigen',
@@ -702,6 +771,8 @@ const es = {
   changes: 'Cambios',
   changesGuide: 'Revisa los cambios sin confirmar del espacio de trabajo',
   addToChat: 'Añadir al chat',
+  backToWorktree: 'Volver a los cambios sin confirmar',
+  loadMore: 'Cargar más',
   mdPreview: 'Vista previa',
   mdSource: 'Código',
   revealInFinder: 'Mostrar en Finder',
@@ -772,6 +843,8 @@ const fr = {
   changes: 'Modifications',
   changesGuide: 'Examiner les modifications non commitées de l’espace de travail',
   addToChat: 'Ajouter au chat',
+  backToWorktree: 'Retour aux modifications non commitées',
+  loadMore: 'Charger plus',
   mdPreview: 'Aperçu',
   mdSource: 'Source',
   revealInFinder: 'Afficher dans le Finder',
@@ -842,6 +915,8 @@ const ja = {
   changes: '変更',
   changesGuide: 'ワークスペースの未コミットの変更を確認',
   addToChat: 'チャットに追加',
+  backToWorktree: '未コミットの変更に戻る',
+  loadMore: 'さらに読み込む',
   mdPreview: 'プレビュー',
   mdSource: 'ソース',
   revealInFinder: 'Finder に表示',
@@ -912,6 +987,8 @@ const pt = {
   changes: 'Alterações',
   changesGuide: 'Revisar as alterações não commitadas do espaço de trabalho',
   addToChat: 'Adicionar ao chat',
+  backToWorktree: 'Voltar às alterações não commitadas',
+  loadMore: 'Carregar mais',
   mdPreview: 'Visualizar',
   mdSource: 'Código',
   revealInFinder: 'Mostrar no Finder',
@@ -982,6 +1059,8 @@ const ru = {
   changes: 'Изменения',
   changesGuide: 'Просмотр незакоммиченных изменений рабочей области',
   addToChat: 'Добавить в чат',
+  backToWorktree: 'Вернуться к незакоммиченным изменениям',
+  loadMore: 'Загрузить ещё',
   mdPreview: 'Просмотр',
   mdSource: 'Исходник',
   revealInFinder: 'Показать в Finder',

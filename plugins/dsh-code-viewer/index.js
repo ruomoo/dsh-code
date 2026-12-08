@@ -49,6 +49,10 @@ const PARAMS = [
   'sessionId', 'filePath', 'line', 'character', 'operation',
   // Commit requests carry their intent, target paths, and client version here.
   'mode', 'message', 'files', 'branch', 'push', 'client',
+  // Paged commit history for the Changes tab.
+  'limit', 'skip',
+  // Commit inspection.
+  'hash',
 ]
 
 /**
@@ -318,6 +322,118 @@ async function branchesOf(ctx, params, signal) {
   } catch {
     return { managed: false, current: null, branches: [] }
   }
+}
+
+/**
+ * Recent commits of the session workspace, newest first.
+ * @param {object} ctx - host context.
+ * @param {Map<string, string>} params - sessionId, limit, skip.
+ * @param {AbortSignal} signal - request lifetime.
+ * @returns {Promise<{ managed: boolean, commits: object[], hasMore: boolean }>} the page.
+ */
+async function commitsOf(ctx, params, signal) {
+  const sessionId = params.get('sessionId')
+  if (sessionId === undefined) throw new BadRequest('parameter "sessionId" is required')
+  const limit = Math.min(Math.max(Number(params.get('limit') ?? 10) || 10, 1), 100)
+  const skip = Math.max(Number(params.get('skip') ?? 0) || 0, 0)
+  const { workspaceRoot } = await workspaceOf(ctx, sessionId, signal)
+  try {
+    await execFileAsync('git', ['-C', workspaceRoot, 'rev-parse', '--is-inside-work-tree'], { signal, timeout: 5000 })
+  } catch {
+    return { managed: false, commits: [], hasMore: false }
+  }
+  const format = '%h%x1f%an%x1f%at%x1f%s'
+  const out = await gitIn(
+    workspaceRoot,
+    ['log', `-n${limit + 1}`, `--skip=${skip}`, `--pretty=format:${format}`],
+    signal,
+    15000,
+  )
+  const rows = out.split('\n').filter(line => line.trim().length > 0).map((line) => {
+    const [hash, author, time, ...subject] = line.split('\u001f')
+    return { hash, author, time: Number(time) * 1000, subject: subject.join('\u001f') }
+  })
+  const hasMore = rows.length > limit
+  return { managed: true, commits: rows.slice(0, limit), hasMore }
+}
+
+/**
+ * Files changed by one commit, with status and line counts.
+ * @param {object} ctx - host context.
+ * @param {Map<string, string>} params - sessionId and hash.
+ * @param {AbortSignal} signal - request lifetime.
+ * @returns {Promise<{ files: object[] }>} the commit's file list.
+ */
+async function commitFilesOf(ctx, params, signal) {
+  const sessionId = params.get('sessionId')
+  const hash = params.get('hash')
+  if (sessionId === undefined) throw new BadRequest('parameter "sessionId" is required')
+  if (hash === undefined || !/^[0-9a-f]{4,40}$/i.test(hash)) throw new BadRequest('parameter "hash" is invalid')
+  const { workspaceRoot } = await workspaceOf(ctx, sessionId, signal)
+  const statusOut = await gitIn(workspaceRoot, ['show', '--name-status', '--format=', hash], signal, 15000)
+  const numstatOut = await gitIn(workspaceRoot, ['show', '--numstat', '--format=', hash], signal, 15000)
+  const counts = new Map()
+  for (const line of numstatOut.split('\n')) {
+    if (line.trim().length === 0) continue
+    const [added, removed, ...rest] = line.split('\t')
+    counts.set(rest.join('\t'), {
+      added: added === '-' ? 0 : Number(added),
+      removed: removed === '-' ? 0 : Number(removed),
+    })
+  }
+  const files = []
+  for (const line of statusOut.split('\n')) {
+    if (line.trim().length === 0) continue
+    const [rawStatus, ...rest] = line.split('\t')
+    const path = rest[rest.length - 1]
+    const count = counts.get(path) ?? { added: null, removed: null }
+    files.push({
+      path,
+      status: rawStatus[0] === 'A' ? 'A' : rawStatus[0] === 'D' ? 'D' : rawStatus[0] === 'R' ? 'R' : 'M',
+      added: count.added,
+      removed: count.removed,
+    })
+  }
+  return { files }
+}
+
+/**
+ * One file's patch inside a commit.
+ * @param {object} ctx - host context.
+ * @param {Map<string, string>} params - sessionId, hash and filePath.
+ * @param {AbortSignal} signal - request lifetime.
+ * @returns {Promise<{ text: string }>} the patch text.
+ */
+async function commitDiffOf(ctx, params, signal) {
+  const sessionId = params.get('sessionId')
+  const hash = params.get('hash')
+  const filePath = params.get('filePath')
+  if (sessionId === undefined) throw new BadRequest('parameter "sessionId" is required')
+  if (hash === undefined || !/^[0-9a-f]{4,40}$/i.test(hash)) throw new BadRequest('parameter "hash" is invalid')
+  if (filePath === undefined) throw new BadRequest('parameter "filePath" is required')
+  const { workspaceRoot } = await workspaceOf(ctx, sessionId, signal)
+  // `git show` can print only the commit header for some paths; fall back to an
+  // explicit diff (and to --root for the initial commit) until a hunk appears.
+  const candidates = [
+    ['show', '--format=', '--patch', '--no-color', '--no-ext-diff', hash, '--', filePath],
+    ['diff', '--no-color', '--no-ext-diff', `${hash}^`, hash, '--', filePath],
+    ['show', '--format=', '--patch', '--no-color', '--no-ext-diff', '--root', hash, '--', filePath],
+  ]
+  let text = ''
+  for (const args of candidates) {
+    try {
+      const out = await gitIn(workspaceRoot, args, signal, 20000)
+      if (out.includes('@@')) {
+        text = out
+        break
+      }
+      text ||= out
+    } catch {
+      // Try the next strategy.
+    }
+  }
+  console.info('[code-viewer] commit diff', { hash, filePath, length: text.length, hunks: text.includes('@@') })
+  return { text }
 }
 
 /**
@@ -980,6 +1096,9 @@ export function apply(ctx) {
   queryRoute('diff', (params, signal) => diffOf(ctx, params, signal))
   queryRoute('changes', (params, signal) => changesOf(ctx, params, signal))
   queryRoute('read', (params, signal) => readFileOf(ctx, params, signal))
+  queryRoute('commits', (params, signal) => commitsOf(ctx, params, signal))
+  queryRoute('commit-files', (params, signal) => commitFilesOf(ctx, params, signal))
+  queryRoute('commit-diff', (params, signal) => commitDiffOf(ctx, params, signal))
   queryRoute('reveal', (params, signal) => revealFileOf(ctx, params, signal))
   queryRoute('diff-text', (params, signal) => diffTextOf(ctx, params, signal))
   queryRoute('branches', (params, signal) => branchesOf(ctx, params, signal))
