@@ -340,7 +340,7 @@ export function ChangesPanel(props) {
     try {
       const result = await changesOf(sessionId)
       pruneDiffCache(sessionId, result.files)
-      setState({ loading: false, managed: result.managed, branch: result.branch, files: result.files, error: null })
+      setState({ loading: false, managed: result.managed, branch: result.branch, files: result.files, ahead: result.ahead ?? 0, error: null })
     } catch (error) {
       setState(previous => ({ ...previous, loading: false, error: String(error?.message ?? error) }))
     }
@@ -527,7 +527,7 @@ export function ChangesPanel(props) {
     diffCache.clear()
     // Blank the pane first, like the host's own refresh: empty list, empty tree,
     // then everything is fetched and drawn again.
-    setState({ loading: true, managed: true, branch: null, files: [], error: null })
+    setState({ loading: true, managed: true, branch: null, files: [], ahead: 0, error: null })
     try {
       const next = await branchesOf(sessionId)
       setBranches({ current: next.current, list: next.branches })
@@ -560,7 +560,8 @@ export function ChangesPanel(props) {
     setCommitBusy(true)
     try {
       const files = scoped.filter(file => !unchecked.has(file.path)).map(file => file.path)
-      if (files.length === 0) {
+      // "push" only sends existing commits, so an empty work tree is expected.
+      if (mode !== 'push' && files.length === 0) {
         showToast(t('needSelection'), false)
         return
       }
@@ -887,13 +888,20 @@ export function ChangesPanel(props) {
                 : <RefreshIcon />}
             </button>
           ))}
-          <button type="button" className="cv-changes-commit-main"
-            disabled={commitBusy || selectedCount === 0 || commitView !== null}
-            title={selectedCount === 0 ? t('needSelection') : t('commitAndPush')}
-            onClick={() => { void runCommit({ mode: 'commit-push' }) }}>
-            {t('commitAndPush')}
-          </button>
-          <button type="button" className="cv-changes-commit-more" disabled={commitBusy || selectedCount === 0 || commitView !== null}
+          {(() => {
+            // A clean tree with unpushed commits means the useful action is push.
+            const pushOnly = selectedCount === 0 && (state.ahead ?? 0) > 0 && commitView === null
+            const disabled = commitBusy || commitView !== null || (selectedCount === 0 && !pushOnly)
+            return (
+              <button type="button" className="cv-changes-commit-main" disabled={disabled}
+                title={pushOnly ? t('pushOnly') : selectedCount === 0 ? t('needSelection') : t('commitAndPush')}
+                onClick={() => { void runCommit({ mode: pushOnly ? 'push' : 'commit-push' }) }}>
+                {pushOnly ? t('pushOnly') : t('commitAndPush')}
+              </button>
+            )
+          })()}
+          <button type="button" className="cv-changes-commit-more"
+            disabled={commitBusy || commitView !== null || (selectedCount === 0 && (state.ahead ?? 0) === 0)}
             title={t('moreActions')} onClick={() => setCommitOpen(open => !open)}>
             <svg width="10" height="10" viewBox="0 0 16 16" fill="none" aria-hidden="true">
               <path d="m4.5 6.5 3.5 3.5 3.5-3.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />

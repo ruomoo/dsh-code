@@ -117,7 +117,15 @@ async function gitStatusOf(ctx, params, signal) {
     if (path.length === 0) continue
     entries[path] = mark
   }
-  return { managed: true, entries }
+  // Unpushed commits let the UI offer "push" even with a clean work tree.
+  let ahead = 0
+  try {
+    const count = await gitIn(workspaceRoot, ['rev-list', '--count', '@{u}..HEAD'], signal, 8000)
+    ahead = Number(count.trim()) || 0
+  } catch {
+    // No upstream configured: nothing to push against.
+  }
+  return { managed: true, entries, ahead }
 }
 
 /**
@@ -259,7 +267,25 @@ async function changesOf(ctx, params, signal) {
       mtime,
     })
   }
-  return { managed: true, branch, files }
+  // Unpushed commits keep "push" available after the tree is committed clean.
+  // Without an upstream (first push of a branch) fall back to "commits that no
+  // remote has yet", which still means there is something to push.
+  let ahead = 0
+  try {
+    const count = await gitIn(workspaceRoot, ['rev-list', '--count', '@{u}..HEAD'], signal, 8000)
+    ahead = Number(count.trim()) || 0
+  } catch {
+    try {
+      const remotes = await gitIn(workspaceRoot, ['remote'], signal, 5000)
+      if (remotes.trim().length > 0) {
+        const count = await gitIn(workspaceRoot, ['rev-list', '--count', 'HEAD', '--not', '--remotes'], signal, 8000)
+        ahead = Number(count.trim()) || 0
+      }
+    } catch {
+      ahead = 0
+    }
+  }
+  return { managed: true, branch, files, ahead }
 }
 
 /**
