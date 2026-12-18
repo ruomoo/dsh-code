@@ -79,7 +79,10 @@ function FileIcon({ name }) {
  * @param {(path: string, mode: 'preview' | 'permanent') => void} props.onOpen
  * @param {(key: string) => string} props.t
  */
-export function FileTree({ onContextMenu, 
+/** Remembered scrollTop per session, so reopening a file does not jump to top. */
+const scrollMemory = new Map()
+
+export function FileTree({ onContextMenu,
   entries,
   expanded,
   gitMarks,
@@ -89,7 +92,20 @@ export function FileTree({ onContextMenu,
   onToggle,
   onOpen,
   t,
+  sessionId = null,
 }) {
+  const { useEffect, useRef } = React
+  const treeRef = useRef(null)
+  const restoreKey = sessionId ?? ''
+  // Restore after the rows exist (the tree is empty on the first render after a
+  // remount), and keep saving whenever the user scrolls.
+  useEffect(() => {
+    const node = treeRef.current
+    if (node === null || entries.length === 0) return
+    const saved = scrollMemory.get(restoreKey)
+    if (saved === undefined || Math.abs(node.scrollTop - saved) < 1) return
+    node.scrollTop = saved
+  }, [entries, expanded, restoreKey])
   const markOf = (path) => {
     if (!gitManaged) return null
     const direct = gitMarks[path]
@@ -167,5 +183,10 @@ export function FileTree({ onContextMenu,
   )
 
   if (entries.length === 0) return <div className="cv-files-note">{t('emptyDirectory')}</div>
-  return <div className="cv-files-tree">{level(entries, 0)}</div>
+  return (
+    <div className="cv-files-tree" ref={treeRef}
+      onScroll={(event) => { scrollMemory.set(restoreKey, event.currentTarget.scrollTop) }}>
+      {level(entries, 0)}
+    </div>
+  )
 }
