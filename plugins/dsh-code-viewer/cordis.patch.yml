@@ -2,4 +2,4 @@
 # profile's lsp server (ctx.lsp) — installed separately in the profile patch.
 - insert:
     - id: code-viewer
-      name: "@local/dsh-code-viewer"
+      name: "dsh-code-plugin"

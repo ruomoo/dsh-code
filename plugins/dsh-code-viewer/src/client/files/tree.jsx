@@ -138,7 +138,8 @@ export function FileTree({ onContextMenu,
                 onDoubleClick={(event) => {
                   if (isDir) return
                   event.preventDefault()
-                  onOpen(entry.path, 'permanent')
+                  // Toggle: preview → pinned, pinned → preview.
+                  onOpen(entry.path, 'toggle')
                 }}
               >
                 <span className="cv-files-icon">

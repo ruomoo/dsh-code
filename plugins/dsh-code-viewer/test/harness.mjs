@@ -81,7 +81,7 @@ const report = await page.evaluate(async (text) => {
   const check = (name, pass, detail) => checks.push({ name, pass: Boolean(pass), detail })
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
 
-  const factory = window.__loader.factories['@local/dsh-code-viewer']
+  const factory = window.__loader.factories['dsh-code-plugin']
   check('loader registered the package id', typeof factory === 'function')
 
   const React = window.__TEST__.React

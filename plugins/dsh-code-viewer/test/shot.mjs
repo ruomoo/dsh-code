@@ -73,7 +73,7 @@ await page.addScriptTag({ path: join(root, 'test/react.bundle.js') })
 await page.addScriptTag({ path: join(root, 'dist/client.js') })
 
 await page.evaluate(async (text) => {
-  const factory = window.__loader.factories['@local/dsh-code-viewer']
+  const factory = window.__loader.factories['dsh-code-plugin']
   const React = window.__TEST__.React
   const module = factory(spec => {
     if (spec === 'react') return React
@@ -88,7 +88,7 @@ await page.evaluate(async (text) => {
     documentPreviews: { register: (d) => { if (captured.definition === undefined) captured.definition = d; return () => {} } },
     slots: {
       inject: (_o, cb) => cb(),
-      register: (options, Component) => { if (captured.Body === undefined && options.key === '@local/dsh-code-viewer/code') captured.Body = Component; return () => {} },
+      register: (options, Component) => { if (captured.Body === undefined && options.key === 'dsh-code-plugin/code') captured.Body = Component; return () => {} },
       registerFactory: () => () => {},
     },
     sidebarRight: { openResource: () => {} },

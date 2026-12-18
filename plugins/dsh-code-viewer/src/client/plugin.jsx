@@ -660,14 +660,14 @@ const zh = {
 }
 
 /** Implementation id of the default CodeMirror renderer; also its slot key. */
-const ID = '@local/dsh-code-viewer/code'
+const ID = 'dsh-code-plugin/code'
 
 /** Tab kind of the read-only Changes page. */
 const CHANGES_KIND = 'code-changes'
 
 
 /** Implementation id of the optional Monaco renderer; also its slot key. */
-const MONACO_ID = '@local/dsh-code-viewer/monaco'
+const MONACO_ID = 'dsh-code-plugin/monaco'
 
 /** Suffixes these renderers take over; everything else keeps the built-in view. */
 

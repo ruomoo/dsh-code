@@ -5,7 +5,7 @@ import { React } from '../context.js'
 import { fileAddress, listDirectory, parseAddress } from '../requests.js'
 import { EYE_OFF_SVG, EYE_SVG } from './eye-icons.js'
 import { gitStatus } from './git.js'
-import { currentPreview, openFile } from './open.js'
+import { currentPreview, openFile, toggleFilePreviewMode } from './open.js'
 import { readFileOf, revealFileOf } from '../requests.js'
 import { whenRemote } from './remote.js'
 import { FileTree } from './tree.jsx'
@@ -372,8 +372,10 @@ export function createFilesPanel({ ctx, page = false }) {
       const placement = page && panel?.isFloating !== true && typeof panel?.id === 'string'
         ? { paneId: panel.id }
         : {}
-      // Single click opens temporary; double click pins the tab permanently.
-      const result = openFile(ctx.sidebarRight, address, mode, placement, sessionId ?? '')
+      // Single click opens temporary; double click toggles temporary ↔ pinned.
+      const result = mode === 'toggle'
+        ? toggleFilePreviewMode(ctx.sidebarRight, address, placement, sessionId ?? '')
+        : openFile(ctx.sidebarRight, address, mode, placement, sessionId ?? '')
       setPreviewPath(result === 'preview' ? path : null)
     }, [ctx.sidebarRight, info?.panel, page, props.onOpen, sessionId])
 

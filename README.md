@@ -5,7 +5,7 @@ DeepSeek Harness 的代码预览增强插件：接管代码预览，提供 **Cod
 - 目标宿主：官方 `DeepSeek Harness` **0.2.2-rc.5**（Desktop profile）
 - 接管后缀：`.ts .tsx .js .py .java`（其余后缀仍走内置渲染器）
 - 插件目录：[`plugins/dsh-code-viewer/`](plugins/dsh-code-viewer/)
-- 设计文档：[`docs/dsh-code-viewer-plugin.md`](docs/dsh-code-viewer-plugin.md)
+- 设计文档：[`docs/dsh-code-plugin.md`](docs/dsh-code-plugin.md)
 
 ## 安装
 

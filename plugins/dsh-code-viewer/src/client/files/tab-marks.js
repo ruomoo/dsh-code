@@ -68,6 +68,14 @@ export function markTemporaryTab(sidebarRight, sessionId, address) {
   render()
 }
 
+/**
+ * Id of the tab currently marked as temporary, if any.
+ * @returns {string | null} the tab id.
+ */
+export function temporaryTabId() {
+  return markedId
+}
+
 /** Remove the marker (a permanent open, or the tree unmounting). */
 export function clearTemporaryTab() {
   markedId = null

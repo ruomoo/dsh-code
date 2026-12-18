@@ -1,6 +1,6 @@
 # p02 · 依赖、构建与分发
 
-本文说明 `@local/dsh-code-viewer` 依赖什么、怎么构建、怎么打包给其他人安装。
+本文说明 `dsh-code-plugin` 依赖什么、怎么构建、怎么打包给其他人安装。
 
 ## 1. 依赖清单
 
@@ -81,7 +81,7 @@ pyright-langserver / typescript-language-server（独立子进程）
 **激活需要一次性执行**（幂等，可重跑）：
 
 ```bash
-node node_modules/@local/dsh-code-viewer/scripts/enable-lsp.mjs [profileDir]
+node node_modules/dsh-code-plugin/scripts/enable-lsp.mjs [profileDir]
 ```
 
 脚本行为：
@@ -166,7 +166,7 @@ node test/harness.mjs         # 59 项浏览器断言
 | 项 | 内容 |
 |---|---|
 | 包内容 | 宿主 ESM（`index.js`）+ 浏览器 bundle（`dist/client.js`）+ composition 补丁（`cordis.patch.yml`） |
-| 安装位置 | `~/.dsh/profiles/<profile>/node_modules/@local/dsh-code-viewer` |
+| 安装位置 | `~/.dsh/profiles/<profile>/node_modules/dsh-code-plugin` |
 | 运行方式 | 宿主侧作为 Cordis 插件加载；浏览器侧通过 DSH 的客户端模块加载器加载 |
 | 升级方式 | 重装包版本 + 重启 DSH（浏览器侧刷新页面） |
 
@@ -197,7 +197,7 @@ DSH 启动时读取 profile：`dsh.profile.bundles` 决定加载哪些 bundle，
 
 1. **DSH 桌面 App 的「插件」页** → 添加插件 → 安装第三方插件，支持 npm 包 / Git 仓库 / 本地目录；
 2. **命令行**（在 profile 目录）：`pnpm add <spec>` 或 `dsh plugin add <spec>`；
-3. **开发态 link**（当前本机方式）：`"@local/dsh-code-viewer": "link:/abs/path/plugins/dsh-code-viewer"`；改完源码后重建 bundle（`node scripts/build.mjs`）并重载插件即可，无需重装。
+3. **开发态 link**（当前本机方式）：`"dsh-code-plugin": "link:/abs/path/plugins/dsh-code-viewer"`；改完源码后重建 bundle（`node scripts/build.mjs`）并重载插件即可，无需重装。
 
 正式分发走 npm：发布到私有 registry 后安装方写普通版本号；没有 registry 时用 `npm pack` / `pnpm pack` 生成 tarball，安装方以 `file:./xxx.tgz` 安装。
 
@@ -212,7 +212,7 @@ DSH 启动时读取 profile：`dsh.profile.bundles` 决定加载哪些 bundle，
 3. 按提示重启 DSH；
 4. **唯一需要手动的一步**：启用 LSP（因为要读宿主版本并写 profile 补丁）：
    ```bash
-   node node_modules/@local/dsh-code-viewer/scripts/enable-lsp.mjs
+   node node_modules/dsh-code-plugin/scripts/enable-lsp.mjs
    ```
    脚本幂等：按宿主版本检查 `dsh-lsp` 三件套，缺包时打印需要执行的 `pnpm add` 命令，并把 `lsp` 配置写进 profile 的 `cordis.patch.yml`。
 
@@ -220,9 +220,9 @@ DSH 启动时读取 profile：`dsh.profile.bundles` 决定加载哪些 bundle，
 
 ```bash
 cd ~/.dsh/profiles/desktop
-pnpm add @local/dsh-code-viewer          # 1. 安装
+pnpm add dsh-code-plugin          # 1. 安装
 # 2. 把包名加进 package.json 的 dsh.profile.bundles
-node node_modules/@local/dsh-code-viewer/scripts/enable-lsp.mjs   # 3. 启用 LSP
+node node_modules/dsh-code-plugin/scripts/enable-lsp.mjs   # 3. 启用 LSP
 # 4. 重启 DSH
 ```
 

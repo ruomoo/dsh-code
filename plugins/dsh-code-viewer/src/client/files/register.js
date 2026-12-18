@@ -7,7 +7,8 @@
  * header toggle — the tree follows its `aria-expanded` state.
  */
 import { provideRemote, releaseRemote } from './remote.js'
-export const FILES_ID = '@local/dsh-code-viewer/files'
+import { toggleTabPreviewMode } from './open.js'
+export const FILES_ID = 'dsh-code-plugin/files'
 export const FILES_KIND = 'files'
 
 const FILES_CSS = `
@@ -121,6 +122,18 @@ export function registerFiles(ctx) {
       scoped.effect(() => () => releaseRemote(), 'code-viewer: files remote')
     })
   }
+
+  // Double-clicking a tab toggles preview/pinned: the italic (temporary) tab
+  // becomes permanent, and a permanent tab goes back to temporary.
+  const onDblClick = (event) => {
+    const chip = event.target instanceof Element ? event.target.closest('[data-dockkit-tab]') : null
+    if (chip === null) return
+    const tabId = chip.getAttribute('data-dockkit-tab')
+    if (tabId === null) return
+    if (toggleTabPreviewMode(ctx.sidebarRight, tabId)) event.preventDefault()
+  }
+  document.addEventListener('dblclick', onDblClick, true)
+  ctx.effect(() => () => document.removeEventListener('dblclick', onDblClick, true), 'code-viewer: pin tab on double click')
 
   const style = document.createElement('style')
   style.dataset.codeViewerFiles = ''

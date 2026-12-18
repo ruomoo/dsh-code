@@ -10,7 +10,7 @@
  * title belongs to the `text` type's title slot, so the temporary tab is marked
  * with a dot in the strip (see tab-marks.js) and the tree highlights its row.
  */
-import { clearTemporaryTab, markTemporaryTab } from './tab-marks.js'
+import { clearTemporaryTab, markTemporaryTab, temporaryTabId } from './tab-marks.js'
 
 /**
  * Per-session open state: the single temporary address, plus the addresses the
@@ -116,4 +116,108 @@ export function openFile(sidebarRight, address, mode, placement = {}, sessionId 
   sidebarRight.openResource(address, { revealIfOpened: true, ...placement })
   markTemporaryTab(sidebarRight, sessionId, address)
   return 'preview'
+}
+
+/**
+ * Promote the preview tab the user double-clicked in the tab strip to a
+ * permanent tab: the same address becomes pinned, so later single clicks no
+ * longer reuse or replace it.
+ * @param {object} sidebarRight - the sidebar face.
+ * @param {string} tabId - id of the double-clicked tab.
+ * @returns {boolean} true when the tab was the temporary preview and is now permanent.
+ */
+export function promoteTab(sidebarRight, tabId) {
+  if (tabId !== temporaryTabId()) return false
+  for (const [sessionId, state] of stateBySession) {
+    let tabs = []
+    try {
+      tabs = sidebarRight?.tabsIn?.(sessionId) ?? []
+    } catch {
+      tabs = []
+    }
+    const tab = tabs.find(item => item.id === tabId)
+    if (tab === undefined) continue
+    const address = tab.contentId ?? tab.address
+    if (typeof address !== 'string') return false
+    state.permanent.add(address)
+    if (state.preview === address) state.preview = null
+    clearTemporaryTab()
+    return true
+  }
+  return false
+}
+
+/**
+ * Double-click on a tab toggles its open mode: a temporary (preview) tab is
+ * pinned, and a tab this plugin opened as permanent becomes temporary again.
+ * @param {object} sidebarRight - the sidebar face.
+ * @param {string} tabId - id of the double-clicked tab.
+ * @returns {boolean} true when the mode changed.
+ */
+export function toggleTabPreviewMode(sidebarRight, tabId) {
+  for (const [sessionId, state] of stateBySession) {
+    let tabs = []
+    try {
+      tabs = sidebarRight?.tabsIn?.(sessionId) ?? []
+    } catch {
+      tabs = []
+    }
+    const tab = tabs.find(item => item.id === tabId)
+    if (tab === undefined) continue
+    const address = tab.contentId ?? tab.address
+    if (typeof address !== 'string') return false
+
+    // Temporary → permanent: pin it, so later single clicks never replace it.
+    if (tabId === temporaryTabId() || state.preview === address) {
+      state.permanent.add(address)
+      if (state.preview === address) state.preview = null
+      clearTemporaryTab()
+      return true
+    }
+
+    // Permanent → temporary: the next single click may replace it again.
+    if (state.permanent.has(address)) {
+      state.permanent.delete(address)
+      if (state.preview !== null && state.preview !== address) closeTabOf(sidebarRight, sessionId, state.preview)
+      state.preview = address
+      markTemporaryTab(sidebarRight, sessionId, address)
+      return true
+    }
+    return false
+  }
+  return false
+}
+
+/**
+ * Double-click in the tree toggles a file between temporary and permanent:
+ * preview → pinned, pinned → preview, and a file that is not tracked opens
+ * permanently (the previous double-click behaviour).
+ * @param {object} sidebarRight - the sidebar face.
+ * @param {string} address - `dsh-resource://file/...` address.
+ * @param {object} [placement] - optional `{ paneId }`.
+ * @param {string} [sessionId] - session that owns the tree.
+ * @returns {'preview' | 'permanent'} the resulting mode.
+ */
+export function toggleFilePreviewMode(sidebarRight, address, placement = {}, sessionId = '') {
+  if (typeof sidebarRight?.openResource !== 'function') return 'permanent'
+  const state = stateOf(sessionId)
+
+  if (state.preview === address) {
+    state.permanent.add(address)
+    state.preview = null
+    clearTemporaryTab()
+    sidebarRight.openResource(address, { revealIfOpened: true, ...placement })
+    return 'permanent'
+  }
+
+  if (state.permanent.has(address)) {
+    state.permanent.delete(address)
+    if (state.preview !== null && state.preview !== address) closeTabOf(sidebarRight, sessionId, state.preview)
+    state.preview = address
+    sidebarRight.openResource(address, { revealIfOpened: true, ...placement })
+    markTemporaryTab(sidebarRight, sessionId, address)
+    return 'preview'
+  }
+
+  return openFile(sidebarRight, address, 'permanent', placement, sessionId)
 }
