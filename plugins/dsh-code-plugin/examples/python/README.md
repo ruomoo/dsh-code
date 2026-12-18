@@ -11,7 +11,7 @@ python3 app.py
 
 In DSH, use this repository as the workspace, then:
 
-**Files → `plugins/dsh-code-viewer/examples/python/app.py`**
+**Files → `plugins/dsh-code-plugin/examples/python/app.py`**
 
 Any viewer works (CodeMirror or Monaco); the semantic actions come from the
 plugin's host routes, not from the renderer.

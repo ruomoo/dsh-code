@@ -134,7 +134,7 @@ node node_modules/dsh-code-plugin/scripts/enable-lsp.mjs [profileDir]
 ## 3. 构建与打包
 
 ```bash
-cd plugins/dsh-code-viewer
+cd plugins/dsh-code-plugin
 pnpm install          # 或 npm install
 node scripts/build.mjs
 ```
@@ -197,7 +197,7 @@ DSH 启动时读取 profile：`dsh.profile.bundles` 决定加载哪些 bundle，
 
 1. **DSH 桌面 App 的「插件」页** → 添加插件 → 安装第三方插件，支持 npm 包 / Git 仓库 / 本地目录；
 2. **命令行**（在 profile 目录）：`pnpm add <spec>` 或 `dsh plugin add <spec>`；
-3. **开发态 link**（当前本机方式）：`"dsh-code-plugin": "link:/abs/path/plugins/dsh-code-viewer"`；改完源码后重建 bundle（`node scripts/build.mjs`）并重载插件即可，无需重装。
+3. **开发态 link**（当前本机方式）：`"dsh-code-plugin": "link:/abs/path/plugins/dsh-code-plugin"`；改完源码后重建 bundle（`node scripts/build.mjs`）并重载插件即可，无需重装。
 
 正式分发走 npm：发布到私有 registry 后安装方写普通版本号；没有 registry 时用 `npm pack` / `pnpm pack` 生成 tarball，安装方以 `file:./xxx.tgz` 安装。
 

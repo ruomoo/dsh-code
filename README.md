@@ -4,7 +4,7 @@ DeepSeek Harness 的代码预览增强插件：接管代码预览，提供 **Cod
 
 - 目标宿主：官方 `DeepSeek Harness` **0.2.2-rc.5**（Desktop profile）
 - 接管后缀：`.ts .tsx .js .py .java`（其余后缀仍走内置渲染器）
-- 插件目录：[`plugins/dsh-code-viewer/`](plugins/dsh-code-viewer/)
+- 插件目录：[`plugins/dsh-code-plugin/`](plugins/dsh-code-plugin/)
 - 设计文档：[`docs/dsh-code-plugin.md`](docs/dsh-code-plugin.md)
 
 ## 安装
@@ -12,7 +12,7 @@ DeepSeek Harness 的代码预览增强插件：接管代码预览，提供 **Cod
 在 DSH 会话里用 `plugin_manager` 把本地目录装进 profile：
 
 ```
-plugin_manager(install_bundle, target: "<repo>/plugins/dsh-code-viewer")
+plugin_manager(install_bundle, target: "<repo>/plugins/dsh-code-plugin")
 ```
 
 装好后刷新页面即可。插件以 symlink 方式链接，**移动或删除本仓库会让安装失效**，需要重新安装。
@@ -20,7 +20,7 @@ plugin_manager(install_bundle, target: "<repo>/plugins/dsh-code-viewer")
 ## 构建
 
 ```sh
-cd plugins/dsh-code-viewer
+cd plugins/dsh-code-plugin
 npm install
 npm run build     # esbuild → dist/client.js
 ```
@@ -28,7 +28,7 @@ npm run build     # esbuild → dist/client.js
 ## 测试
 
 ```sh
-cd plugins/dsh-code-viewer
+cd plugins/dsh-code-plugin
 npm test          # Playwright 无头验收：26 项（含 Monaco 挂载）
 ```
 
@@ -50,7 +50,7 @@ npm test          # Playwright 无头验收：26 项（含 Monaco 挂载）
 ## 结构
 
 ```
-plugins/dsh-code-viewer/
+plugins/dsh-code-plugin/
   index.js                 # host：查询路由 + Monaco 静态路由（信任闸门在每条路由上）
   src/client/
     entry.js               # 模块加载器入口，注入 React/ReactDOM

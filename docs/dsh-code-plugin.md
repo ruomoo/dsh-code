@@ -209,7 +209,7 @@ hover(BillingService)                                → class BillingService(da
 ### 5.5 目录形态
 
 ```
-plugins/dsh-code-viewer/
+plugins/dsh-code-plugin/
   package.json             # exports ./client；dsh.client { platform: web, inject: [...] }
   cordis.patch.yml         # insert: code-viewer 行
   index.js                 # 层 0：webServer 路由 + ctx.lsp（health / definition / hover）
@@ -268,7 +268,7 @@ M3 的大纲**不能靠扩 `ctx.lsp`**：seam 的四个 op 是封闭联合，没
 | host 三条路由已注册且被信任闸门拦住 | `curl /plugin/code-viewer/{health,definition,hover}` | 均 **401**；未知路径 **404** |
 | LSP seam 在本 workspace 可用 | `lsp(goToDefinition, apps/desktop/src/main.tsx:8:6)` | → `main.tsx:3:10` |
 | host 组合了客户端 bundle 行 | `/plugins/??dsh-code-plugin/client.js&rev=<rev>` | **200**，`text/javascript`，554KB |
-| 客户端行为（含 CM 挂载/跳转/hover/引用/大纲/跳行） | `cd plugins/dsh-code-viewer && npm test`（Playwright + 真 Chromium，替代 DSH 页面注入 loader/react/slots） | **19/19 通过** |
+| 客户端行为（含 CM 挂载/跳转/hover/引用/大纲/跳行） | `cd plugins/dsh-code-plugin && npm test`（Playwright + 真 Chromium，替代 DSH 页面注入 loader/react/slots） | **19/19 通过** |
 | 真实 DSH 页面验收 | 临时 profile 起 `dsh web`，Playwright 打开工作区文件 `rtt-web/src/main.tsx`（脚本 `test/accept-page.mjs`） | CodeMirror 接管成功；Cmd+Click `App` → `definition` 200 → 新 tab `App.tsx:24`；hover 浮层显示 `const isLoggedIn: boolean`；Alt+Click 列出 4 条引用；大纲 8 个符号 |
 
 ### 8.2 页面内验收（需一次页面刷新）
