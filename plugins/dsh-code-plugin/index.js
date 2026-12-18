@@ -3,11 +3,11 @@
  * browser over the composition's `webServer`, behind the same connection trust
  * fence every other route uses.
  *
- * Security has one home, here. Every route asks the composition's `connection`
- * service for a rejection first (`requestRejection`): its Host/Origin fence
- * defeats DNS rebinding and cross-site calls, and its browser authentication
- * gates every caller. On top of that fence each query resolves the session on
- * the host — the workspace root comes from the session's working directory, never
+ * Security: DSH 0.3's `webServer` admits requests (default `auth: required`,
+ * live Peer, Host/Origin source checks) before a handler runs; pre-0.3 it was
+ * the `connection.requestRejection` call this module still tries when that
+ * method exists. On top of admission each query resolves the session on the
+ * host — the workspace root comes from the session's working directory, never
  * from the request — so a caller cannot aim the language server at a path
  * outside its own workspace.
  *
@@ -458,7 +458,7 @@ async function commitDiffOf(ctx, params, signal) {
       // Try the next strategy.
     }
   }
-  console.info('[code-viewer] commit diff', { hash, filePath, length: text.length, hunks: text.includes('@@') })
+  console.info('[dsh-code-plugin] commit diff', { hash, filePath, length: text.length, hunks: text.includes('@@') })
   return { text }
 }
 
@@ -578,7 +578,7 @@ async function sessionModelOf(ctx, sessionId, signal) {
       }
     }
   } catch (error) {
-    console.warn('[code-viewer] model lookup failed', error instanceof Error ? error.message : error)
+    console.warn('[dsh-code-plugin] model lookup failed', error instanceof Error ? error.message : error)
   }
   return null
 }
@@ -608,7 +608,9 @@ async function semanticSubject(ctx, sessionId, files, fallbackTitle, signal) {
   let title = fallbackTitle
   try {
     const read = await ctx.sessionQuery.readTitle(sessionId, signal)
-    if (typeof read === 'string' && read.trim().length > 0) title = read.trim()
+    // 0.2 returned the title string; 0.3 returns a SessionTitleSnapshot object.
+    const readText = typeof read === 'string' ? read : read?.title
+    if (typeof readText === 'string' && readText.trim().length > 0) title = readText.trim()
   } catch {
     // The title is optional context.
   }
@@ -662,7 +664,7 @@ async function semanticSubject(ctx, sessionId, files, fallbackTitle, signal) {
   const cleaned = line.replace(/^["'“”]+|["'“”]+$/g, '').replace(/[。.]$/, '').trim()
   if (cleaned.length === 0) {
     // Diagnostics stay in the console; the toast only carries the outcome.
-    console.warn('[code-viewer] empty commit subject', {
+    console.warn('[dsh-code-plugin] empty commit subject', {
       finish, chunks: [...seen], model, textLength: text.length,
     })
     return { subject: null, code: finish === 'max-tokens' ? 'genTruncated' : 'genEmpty' }
@@ -770,7 +772,7 @@ async function commitOf(ctx, params, signal) {
           // The private index committed the worktree state; bring the real index
           // for those paths back in line so nothing shows as half-staged.
           await gitIn(workspaceRoot, ['reset', '-q', 'HEAD', '--', ...files], signal).catch((error) => {
-            console.warn('[code-viewer] index reset after commit failed', error instanceof Error ? error.message : error)
+            console.warn('[dsh-code-plugin] index reset after commit failed', error instanceof Error ? error.message : error)
           })
         } finally {
           rm(indexFile, { force: true }).catch(() => {})
@@ -794,7 +796,7 @@ async function commitOf(ctx, params, signal) {
           steps.push('pushed')
         } catch (retry) {
           const second = retry?.stderr?.trim?.() || retry?.message || String(retry)
-          console.warn('[code-viewer] push failed', {
+          console.warn('[dsh-code-plugin] push failed', {
             first,
             second,
             // A GUI-launched app often lacks the shell's SSH agent and known hosts.
@@ -1054,9 +1056,19 @@ export function apply(ctx) {
     })
   }
 
-  /** Answer an untrusted/unauthenticated request; true when it was rejected. */
+  /**
+   * Answer an untrusted/unauthenticated request; true when it was rejected.
+   * DSH 0.3 moved admission into webServer: routes default to auth `required`
+   * and need a live Peer before the handler runs, and
+   * `connection.requestRejection` was removed. Calling the removed method
+   * threw, and the webserver's last-resort guard answered it as a bare 400
+   * (the Changes tab's "request failed (400)"). Only a pre-0.3 connection
+   * still provides the call, so keep it as a fallback.
+   */
   const rejected = (req, res) => {
-    const rejection = connectionOf(ctx).requestRejection(req)
+    const connection = connectionOf(ctx)
+    if (typeof connection?.requestRejection !== 'function') return false
+    const rejection = connection.requestRejection(req)
     if (rejection === undefined) return false
     res.statusCode = rejection
     res.end()
@@ -1068,31 +1080,40 @@ export function apply(ctx) {
     kind: 'exact',
     path: `${PREFIX}/${path}`,
     handler: async (req, res) => {
-      if (rejected(req, res)) return
-      if (req.method !== 'GET') {
-        sendMethodNotAllowed(res)
-        return
-      }
-      const control = new AbortController()
-      const abort = () => control.abort()
-      req.on('close', abort)
       try {
-        sendJson(res, 200, await run(queryOf(String(req.url)), control.signal))
+        if (rejected(req, res)) return
+        if (req.method !== 'GET') {
+          sendMethodNotAllowed(res)
+          return
+        }
+        const control = new AbortController()
+        const abort = () => control.abort()
+        req.on('close', abort)
+        try {
+          sendJson(res, 200, await run(queryOf(String(req.url)), control.signal))
+        } catch (error) {
+          if (error instanceof Unavailable) {
+            sendJson(res, 503, { code: 'unavailable', message: error.message })
+            return
+          }
+          if (error instanceof BadRequest) {
+            sendJson(res, 400, { code: 'bad-request', message: error.message })
+            return
+          }
+          // LspError carries a stable code; keep it visible to the caller.
+          const code = typeof error?.code === 'string' ? error.code : 'internal'
+          const status = code === 'LSP_UNAVAILABLE' ? 404 : 500
+          sendJson(res, status, { code, message: error instanceof Error ? error.message : String(error) })
+        } finally {
+          req.off('close', abort)
+        }
       } catch (error) {
-        if (error instanceof Unavailable) {
-          sendJson(res, 503, { code: 'unavailable', message: error.message })
-          return
+        // DSH 0.3 answers a thrown route handler with a bare 400. Keep the
+        // message visible instead of losing it at the request layer.
+        console.warn('[dsh-code-plugin] route setup failed', error)
+        if (!res.headersSent) {
+          sendJson(res, 500, { code: 'internal', message: error instanceof Error ? error.message : String(error) })
         }
-        if (error instanceof BadRequest) {
-          sendJson(res, 400, { code: 'bad-request', message: error.message })
-          return
-        }
-        // LspError carries a stable code; keep it visible to the caller.
-        const code = typeof error?.code === 'string' ? error.code : 'internal'
-        const status = code === 'LSP_UNAVAILABLE' ? 404 : 500
-        sendJson(res, status, { code, message: error instanceof Error ? error.message : String(error) })
-      } finally {
-        req.off('close', abort)
       }
     },
   }), `code-viewer: GET ${PREFIX}/${path}`)

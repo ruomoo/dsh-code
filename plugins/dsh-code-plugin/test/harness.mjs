@@ -211,6 +211,11 @@ const report = await page.evaluate(async (text) => {
     }),
     t: key => key,
     openResource: (address, params) => opened.push({ address, params }),
+    // Minimal stand-in for the host's sidebar.files.tree Factory: enough to
+    // assert the tree receives the workspace entries.
+    renderFactorySlot: (name, input) => (name === 'sidebar.files.tree'
+      ? React.createElement('div', { 'data-test-tree': '' }, input.entries.map(entry => entry.name).join(' '))
+      : null),
   })
 
   root.render(React.createElement(Body, props(1)))

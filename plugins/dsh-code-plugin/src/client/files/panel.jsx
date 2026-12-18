@@ -255,6 +255,38 @@ export function createFilesPanel({ ctx, page = false }) {
       }
     }, [ctx, sessionId])
 
+    /** Reload the root and every expanded directory, keeping expanded state. */
+    const refreshTree = useCallback(async () => {
+      if (sessionId === null) return
+      await loadRoot()
+      const open = expandedRef.current
+      for (const path of Object.keys(open)) {
+        try {
+          const entries = await listDirectory(ctx, sessionId, path)
+          setExpanded(previous => (previous[path] === undefined
+            ? previous
+            : { ...previous, [path]: { entries: rowsOf(path, entries, showHiddenRef.current), loading: false } }))
+        } catch {
+          // A directory that vanished simply keeps its old rows until next toggle.
+        }
+      }
+      void refreshGit()
+    }, [ctx, sessionId, loadRoot, refreshGit])
+
+    useEffect(() => {
+      const onFocus = () => {
+        if (rootRef.current?.offsetParent === null) return
+        void refreshTree()
+      }
+      const onVisibility = () => { if (document.visibilityState === 'visible') onFocus() }
+      window.addEventListener('focus', onFocus)
+      document.addEventListener('visibilitychange', onVisibility)
+      return () => {
+        window.removeEventListener('focus', onFocus)
+        document.removeEventListener('visibilitychange', onVisibility)
+      }
+    }, [refreshTree])
+
     useEffect(() => {
       // A different workspace must not inherit the previous tree.
       if (cache.sessionId !== null && cache.sessionId !== sessionId) {
@@ -352,13 +384,6 @@ export function createFilesPanel({ ctx, page = false }) {
       void revealDirectory(path)
     }, [info, rootEntries.length, revealDirectory])
 
-    // Keep the selected row visible after the tree grows or the file changes.
-    useEffect(() => {
-      const node = rootRef.current?.querySelector('.cv-files-current')
-      if (node === null || node === undefined) return
-      node.scrollIntoView({ block: 'nearest' })
-    }, [expanded, rootEntries, info])
-
     const onOpen = useCallback((path, mode = 'preview') => {
       if (sessionId === null) return
       const address = fileAddress(sessionId, path)
@@ -423,25 +448,15 @@ export function createFilesPanel({ ctx, page = false }) {
           props.onAddToChat?.(entry.path)
         }
       } catch (error) {
-        console.warn('[code-viewer] file action failed', action, error)
+        console.warn('[dsh-code-plugin] file action failed', action, error)
       }
     }
 
-    const filtered = query.trim().length === 0
-      ? rootEntries
-      : (() => {
-        const needle = query.trim().toLowerCase()
-        const matches = []
-        const visit = (list) => {
-          for (const entry of list) {
-            if (entry.name.toLowerCase().includes(needle)) matches.push(entry)
-            const child = expanded[entry.path]
-            if (child?.entries) visit(child.entries)
-          }
-        }
-        visit(rootEntries)
-        return matches
-      })()
+    // Every entry we know, flat: the host tree factory derives levels from paths.
+    const allEntries = [...rootEntries]
+    for (const node of Object.values(expanded)) {
+      if (Array.isArray(node?.entries)) allEntries.push(...node.entries)
+    }
 
     if (!drawn) return null
     if (sessionId === null) {
@@ -472,6 +487,14 @@ export function createFilesPanel({ ctx, page = false }) {
               onChange={event => setQuery(event.target.value)}
             />
             <button type="button" className="cv-files-searchtool"
+              title={t('reload')} aria-label={t('reload')}
+              onClick={() => { void refreshTree() }}>
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M13 8a5 5 0 1 1-1.6-3.7M13 3.2V6h-2.8" stroke="currentColor" strokeWidth="1.4"
+                  strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+            <button type="button" className="cv-files-searchtool"
               title={showHidden ? t('hideHidden') : t('showHidden')}
               aria-pressed={showHidden}
               onClick={toggleHidden}
@@ -481,8 +504,9 @@ export function createFilesPanel({ ctx, page = false }) {
         </div>
         {error !== null ? <div className="cv-files-note">{error}</div> : null}
         <FileTree
-          entries={query.trim() ? filtered : rootEntries}
-          expanded={query.trim() ? {} : expanded}
+          entries={allEntries}
+          expanded={expanded}
+          query={query}
           gitMarks={gitMarks}
           gitManaged={gitManaged}
           previewPath={previewPath}
@@ -499,6 +523,8 @@ export function createFilesPanel({ ctx, page = false }) {
             })
           }}
           t={t}
+          sessionId={sessionId}
+          renderFactorySlot={props.renderFactorySlot}
         />
         {menu === null
           ? null

@@ -3,9 +3,10 @@
 DeepSeek Harness 的代码预览增强插件：接管代码预览，提供 **CodeMirror 6** 与 **Monaco** 两种渲染器，以及 Cmd+Click 跳定义、hover、引用列表、大纲与面包屑。
 
 - 目标宿主：官方 `DeepSeek Harness` **0.2.2-rc.5**（Desktop profile）
-- 接管后缀：`.ts .tsx .js .py .java`（其余后缀仍走内置渲染器）
+- 接管后缀：`.ts .tsx .js .py .java .md .markdown .xml .svg .xsd .xsl .xslt .plist .json .jsonc`（其余后缀仍走内置渲染器）
 - 插件目录：[`plugins/dsh-code-plugin/`](plugins/dsh-code-plugin/)
 - 设计文档：[`docs/dsh-code-plugin.md`](docs/dsh-code-plugin.md)
+- 格式支持盘点与方案：[`docs/p03-code-format-support.md`](docs/p03-code-format-support.md)
 
 ## 安装
 

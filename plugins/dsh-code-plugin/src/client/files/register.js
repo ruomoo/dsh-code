@@ -60,25 +60,10 @@ body:not([data-ds-dark-theme]) .cv-files {
 .cv-files-searchtool:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
 
 .cv-files-tree { flex: 1 1 auto; overflow: auto; padding: 4px 8px 12px; }
-.cv-files-level { margin: 0; padding: 0; list-style: none; }
-.cv-files-level .cv-files-level { padding-left: 18px; }
-.cv-files-item { margin: 0; padding: 0; }
-.cv-files-row { display: flex; align-items: center; width: 100%; min-width: 0;
-  border-radius: var(--dsw-radius-md); }
-.cv-files-action { display: flex; flex: 1 1 auto; gap: 6px; align-items: center; min-width: 0;
-  padding: 5px 10px; color: inherit; font: inherit; text-align: left;
-  background: transparent; border: 0; border-radius: var(--dsw-radius-md); cursor: pointer; }
-@media (hover: hover) {
-  .cv-files-row:hover { background: var(--dsw-alias-interactive-bg-hover); }
-  .cv-files-current:hover { background: var(--dsw-alias-interactive-bg-active); }
-}
-.cv-files-current { background: var(--dsw-alias-interactive-bg-active); }
-.cv-files-hidden { color: var(--dsw-alias-label-secondary); }
-.cv-files-icon { display: inline-flex; flex: 0 0 auto; align-items: center;
-  color: var(--dsw-alias-label-tertiary); }
-.cv-files-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.cv-files-preview .cv-files-name { font-style: italic; }
-.cv-files-accessory { display: flex; flex: 0 0 auto; align-items: center; padding-right: 10px; }
+/* Rows, icons, ordering and current-row marking now come from the host's
+   sidebar.files.tree Factory; only our accessory content is styled here. */
+.cv-files-accessory { display: flex; flex: 0 0 auto; align-items: center; gap: 6px; padding-right: 2px; }
+.cv-files-preview-dot { font-size: 8px; line-height: 1; color: var(--dsw-alias-label-tertiary); }
 .cv-files-git { font-size: var(--cv-font-meta); font-weight: 600; min-width: 12px; text-align: center;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 /* VS Code git decoration colours (dark default; light overridden below). */
@@ -103,8 +88,10 @@ body:not([data-ds-dark-theme]) .cv-files { --cv-git-modified: #895503; --cv-git-
 .cv-files-note { margin: 0; padding: 3px 10px; color: var(--dsw-alias-label-tertiary); font-size: var(--cv-font-meta); }
 
 /* Host navigator is a single-seat factory — hide it next to our in-body tree.
-   The header's toggle stays: our tree follows the same pane preference. */
-[data-files-navigator-row]:has(.dsh-code-viewer) > [data-files-navigator] {
+   The header's toggle stays: our tree follows the same pane preference.
+   DSH 0.3 dropped the [data-files-navigator-row] wrapper; the preview content
+   box now owns both our body and the navigator factory output. */
+[data-textpreview-content]:has(.dsh-code-viewer) [data-files-navigator] {
   display: none !important;
 }
 `
@@ -140,5 +127,5 @@ export function registerFiles(ctx) {
   style.textContent = FILES_CSS
   document.head.appendChild(style)
   ctx.effect(() => () => style.remove(), 'code-viewer: files styles')
-  console.info('[dsh-code-viewer] files tree styles installed (in-body; host navigator suppressed)')
+  console.info('[dsh-code-plugin] files tree styles installed (in-body; host navigator suppressed)')
 }

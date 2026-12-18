@@ -495,6 +495,7 @@ export function createCodeView(createEngine, ctx, rendererLabels = []) {
             useTabInfo={props.useTabInfo}
             t={t}
             sessionId={target?.sessionId ?? null}
+            renderFactorySlot={props.renderFactorySlot}
             onAddToChat={(text) => { props.inputActions?.insertQuote?.(text) }}
           />
         </div>

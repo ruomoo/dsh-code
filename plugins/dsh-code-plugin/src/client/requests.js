@@ -74,9 +74,23 @@ export function fileAddress(sessionId, path) {
 async function queryHost(route, params) {
   const search = new URLSearchParams()
   for (const [key, value] of Object.entries(params)) search.set(key, String(value))
-  const response = await fetch(`${route}?${search}`)
-  const body = await response.json().catch(() => ({}))
-  if (!response.ok) throw new Error(body.message ?? `request failed (${response.status})`)
+  const url = `${route}?${search}`
+  const response = await fetch(url)
+  let body = {}
+  let raw = ''
+  if (typeof response.text === 'function') {
+    raw = await response.text().catch(() => '')
+    try { body = raw.length > 0 ? JSON.parse(raw) : {} } catch { body = {} }
+  } else {
+    body = await response.json().catch(() => ({}))
+  }
+  if (!response.ok) {
+    // A bare status (no JSON message) means the host's request layer failed
+    // before our route answered; surface what it sent so the cause is visible.
+    const detail = body.message ?? body.error ?? `request failed (${response.status})${raw.length > 0 ? `: ${raw.slice(0, 200)}` : ''}`
+    console.warn('[dsh-code-plugin] request failed', route, response.status, raw.slice(0, 300))
+    throw new Error(detail)
+  }
   return body
 }
 

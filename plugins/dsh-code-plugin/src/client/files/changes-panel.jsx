@@ -183,7 +183,7 @@ function DiffBlock({ sessionId, path, t, added = null, removed = null, mtime = n
     load.then((result) => {
       if (cancelled) return
       if (commitHash !== null) {
-        console.info('[code-viewer] commit diff result', {
+        console.info('[dsh-code-plugin] commit diff result', {
           hash: commitHash,
           path,
           length: (result.text ?? '').length,
@@ -437,7 +437,7 @@ export function ChangesPanel(props) {
   /** Run one context action for a changed file. */
   const runFileAction = async (action, path) => {
     setFileMenu(null)
-    console.info('[code-viewer] file action', {
+    console.info('[dsh-code-plugin] file action', {
       action,
       path,
       hasCallback: typeof props.onAddToChat === 'function',
@@ -453,7 +453,7 @@ export function ChangesPanel(props) {
       if (action === 'chat') {
         const insert = props.onAddToChat ?? (text => props.inputActions?.insertQuote?.(text))
         const applied = insert?.(path)
-        console.info('[code-viewer] quoted path', { path, applied })
+        console.info('[dsh-code-plugin] quoted path', { path, applied })
         return
       }
       const file = await readFileOf(sessionId, path)
@@ -461,7 +461,7 @@ export function ChangesPanel(props) {
       else if (action === 'content') await copyText(file.text)
       else if (action === 'reveal') await revealFileOf(sessionId, path)
     } catch (error) {
-      console.warn('[code-viewer] changes file action failed', action, error)
+      console.warn('[dsh-code-plugin] changes file action failed', action, error)
     }
   }
 
@@ -498,7 +498,7 @@ export function ChangesPanel(props) {
       const result = await commitFilesOf(sessionId, commit.hash)
       setCommitView({ hash: commit.hash, subject: commit.subject, files: result.files })
     } catch (error) {
-      console.warn('[code-viewer] commit inspection failed', error)
+      console.warn('[dsh-code-plugin] commit inspection failed', error)
     }
   }
 
@@ -567,11 +567,11 @@ export function ChangesPanel(props) {
       }
       // No message: the host summarises the staged diff itself.
       const result = await commitChanges(sessionId, { mode, files })
-      console.info('[code-viewer] commit result', result)
+      console.info('[dsh-code-plugin] commit result', result)
       if (result.ok === true) {
         if (result.warning !== null && result.warning !== undefined) {
-          console.warn('[code-viewer] push failed', result.warning, result.pushError ?? null)
-          console.warn('[code-viewer] commit steps', result.steps ?? [])
+          console.warn('[dsh-code-plugin] push failed', result.warning, result.pushError ?? null)
+          console.warn('[dsh-code-plugin] commit steps', result.steps ?? [])
         }
         const doneKey = mode === 'push' ? 'pushed' : mode === 'commit-push' ? 'committedAndPushed' : 'committed'
         const warning = result.warning === null || result.warning === undefined
@@ -582,7 +582,7 @@ export function ChangesPanel(props) {
         setBranches({ current: next.current, list: next.branches })
         await load()
       } else {
-        console.warn('[code-viewer] commit failed', result)
+        console.warn('[dsh-code-plugin] commit failed', result)
         const text = t(result.code ?? 'commitFailed')
         const detail = result.detail ?? result.stepError ?? null
         showToast(detail === null ? text : `${text}${t('reasonSeparator')}${detail}`, false)

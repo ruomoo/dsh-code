@@ -1147,7 +1147,7 @@ export function createPlugin(React, ReactDOM, primitives) {
     // skip this whole apply and wipe CodeMirror/Monaco from the dropdown.
     inject: ['documentPreviews', 'slots', 'locale', 'sidebarRight', 'sidebarRightTabs'],
     apply(ctx) {
-      console.info('[dsh-code-viewer] apply start (bundle v2, commit uses mode+client)')
+      console.info('[dsh-code-plugin] apply start (bundle v2, commit uses mode+client)')
       ctx.effect(() => ctx.locale.register(NS, { en, zh, de, es, fr, ja, pt, ru }), 'code-viewer: dictionaries')
 
       const style = document.createElement('style')
@@ -1182,7 +1182,7 @@ export function createPlugin(React, ReactDOM, primitives) {
           locale: NS,
         }, createCodeView(renderer.create, ctx, RENDERERS.map(item => item.label)))), `code-viewer: ${renderer.label} body`)
       }
-      console.info('[dsh-code-viewer] registered', RENDERERS.map(item => item.label).join(', '))
+      console.info('[dsh-code-plugin] registered', RENDERERS.map(item => item.label).join(', '))
 
       // The Changes tab: a read-only source-control view over the session's work tree.
       ctx.effect(() => ctx.sidebarRightTabs.register({
@@ -1214,7 +1214,7 @@ export function createPlugin(React, ReactDOM, primitives) {
       try {
         registerFiles(ctx)
       } catch (error) {
-        console.warn('[dsh-code-viewer] files styles failed', error)
+        console.warn('[dsh-code-plugin] files styles failed', error)
       }
     },
   }
