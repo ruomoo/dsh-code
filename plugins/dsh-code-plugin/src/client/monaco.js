@@ -33,6 +33,14 @@ const MONACO_LANGUAGES = {
   plist: 'xml',
   json: 'json',
   jsonc: 'json',
+  jsx: 'javascript',
+  mjs: 'javascript',
+  cjs: 'javascript',
+  html: 'html',
+  htm: 'html',
+  css: 'css',
+  scss: 'scss',
+  less: 'less',
 }
 
 /** One shared loader promise: the first Monaco body pays for the runtime. */

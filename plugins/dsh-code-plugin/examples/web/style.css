@@ -1,0 +1,19 @@
+/* CSS sample: selectors, variables, media query. */
+:root {
+  --accent: #4d6bfe;
+}
+
+body {
+  margin: 0;
+  font-family: system-ui, sans-serif;
+  color: #222;
+}
+
+.button:hover {
+  background: var(--accent);
+  color: #fff;
+}
+
+@media (max-width: 600px) {
+  body { font-size: 14px; }
+}

@@ -1,0 +1,16 @@
+// SCSS sample: nesting, variables (highlighted with the CSS grammar).
+$accent: #4d6bfe;
+
+.card {
+  padding: 12px;
+  border: 1px solid #ddd;
+
+  &__title {
+    color: $accent;
+    font-weight: 600;
+  }
+
+  &:hover {
+    border-color: $accent;
+  }
+}

@@ -16,9 +16,9 @@
 | `.md` `.markdown` | ✅ | ✅ lang-markdown | ✅ markdown | — | 另有渲染预览 + 大纲 |
 | `.xml` `.svg` `.xsd` `.xsl` `.xslt` `.plist` | ✅ | ✅ lang-xml | ✅ xml | — | XML 家族 |
 | `.json` `.jsonc` | ✅ | ✅ lang-json | ✅ json | ❌ 未配置 | JSONC 按严格 JSON 解析 |
-| `.jsx` `.mjs` `.cjs` | ❌ **未接管** | ✅ 已有映射 | ❌ **未映射** | ✅（同一 server） | 只差登记 |
-| `.html` `.htm` | ❌ | ⚠️ lang-html 已随依赖存在 | ✅ html | — | 未登记、未显式声明依赖 |
-| `.css` `.scss` `.less` | ❌ | ⚠️ lang-css 已随依赖存在 | ✅ css / scss / less | — | 同上 |
+| `.jsx` `.mjs` `.cjs` | ✅ | ✅ | ✅ javascript | ✅（同一 server） | P0 已登记 |
+| `.html` `.htm` | ✅ | ✅ lang-html（已显式进 devDependencies） | ✅ html | — | P0 已登记 |
+| `.css` `.scss` `.less` | ✅ | ✅ lang-css（已显式进 devDependencies） | ✅ css / scss / less | — | P0 已登记 |
 | `.yml` `.yaml` | ❌ | ❌ | ✅ yaml | ❌ | 见 2.B |
 | `.sh` `.bash` `.zsh` | ❌ | ❌ | ✅ shell | ❌ | 见 2.B |
 | `.go` | ❌ | ❌ | ✅ go | ❌ | 见 2.B |
@@ -38,6 +38,14 @@
 
 图例：✅ 已有；⚠️ 包存在但未接入/依赖未显式声明；❌ 缺。
 
+> **LSP 列的 `—` 不是“不需要 LSP”**，而是“本插件当前没有规划/接入该语言服务器”的简写。
+> 语法能力（高亮、折叠、大纲、面包屑）来自 Lezer grammar，**不依赖 LSP**；LSP 只补跨文件语义
+> （Cmd+Click 定义、悬浮、引用）。这些格式大多有可用的语言服务器，只是没接：
+> HTML/CSS/JSON → `vscode-langservers-extracted`；YAML → `yaml-language-server`；
+> TOML → `taplo`；Dockerfile → `dockerfile-language-server-nodejs`；XML → `lemminx`；
+> Markdown → `marksman`；Vue → Volar；Svelte → `svelte-language-server`。
+> INI、Makefile、`.gitignore`、`.env` 没有主流服务器。
+
 **当前 LSP 只配了两类**（见 profile 的 `lsp-stdio.servers`）：
 
 - `typescript` → `typescript-language-server`（`.ts/.tsx/.js`）
@@ -47,7 +55,9 @@
 
 ## 2. 缺口分类
 
-### A. 零依赖就能补（只差登记）
+### A. 零依赖就能补（只差登记）——P0 已实施
+
+样例文件：`plugins/dsh-code-plugin/examples/web/`（app.jsx、helper.mjs、legacy.cjs、index.html、fragment.htm、style.css、theme.scss、print.less，另附 README 说明每个文件看什么）。
 
 这些格式的 CodeMirror 语法已经可用（或已是传递依赖），Monaco 侧也已支持，只缺：
 

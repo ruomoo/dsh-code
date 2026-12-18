@@ -1102,7 +1102,7 @@ const ru = {
   gitManaged: 'Статус git для изменённых файлов',
   noSession: 'Нет рабочего каталога сессии',
 }
-const EXTENSIONS = ['ts', 'tsx', 'js', 'py', 'java', 'md', 'markdown', 'xml', 'svg', 'xsd', 'xsl', 'xslt', 'plist', 'json', 'jsonc']
+const EXTENSIONS = ['ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'py', 'java', 'md', 'markdown', 'html', 'htm', 'css', 'scss', 'less', 'xml', 'svg', 'xsd', 'xsl', 'xslt', 'plist', 'json', 'jsonc']
 
 /**
  * CodeMirror engine adapter: the surface the body drives.

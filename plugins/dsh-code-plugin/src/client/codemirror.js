@@ -22,6 +22,8 @@ import { xml } from '@codemirror/lang-xml'
 import { json } from '@codemirror/lang-json'
 import { python } from '@codemirror/lang-python'
 import { java } from '@codemirror/lang-java'
+import { html } from '@codemirror/lang-html'
+import { css } from '@codemirror/lang-css'
 import { tags } from '@lezer/highlight'
 
 /** Syntax palette; the CSS custom properties switch with the host theme. */
@@ -65,6 +67,12 @@ const LANGUAGES = {
   plist: () => xml(),
   json: () => json(),
   jsonc: () => json(),
+  // P0 formats (grammar packages already in bundle).
+  html: () => html(),
+  htm: () => html(),
+  css: () => css(),
+  scss: () => css(),
+  less: () => css(),
 }
 
 /** The view theme; colors are host tokens so theme switches need no reload. */
