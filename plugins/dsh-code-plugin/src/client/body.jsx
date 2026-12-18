@@ -332,10 +332,13 @@ export function createCodeView(createEngine, ctx, rendererLabels = []) {
           setTip({ x: 24, y: 48, text: t('noDefinition') })
           return
         }
-        // Same-file definitions stay put: place the caret, do not open a tab
-        // or pull the line to the top. Cross-file keeps the original jump.
+        // Same-file definitions: no new tab, but DO scroll to the definition
+        // line and select its name so the jump is visible. (placeCaret alone
+        // only dispatched a selection, which did not move the viewport.)
         if (isSameFile(hit)) {
-          engine.current?.placeCaret?.(hit.line, hit.character)
+          const handle = engine.current
+          if (typeof handle?.scrollToLine === 'function') handle.scrollToLine(hit.line, hit.character)
+          else handle?.placeCaret?.(hit.line, hit.character)
           return
         }
         go(hit)
