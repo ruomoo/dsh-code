@@ -24,6 +24,15 @@ const MONACO_LANGUAGES = {
   md: 'markdown',
   markdown: 'markdown',
   java: 'java',
+  // Monaco ships an XML basic-language contribution.
+  xml: 'xml',
+  svg: 'xml',
+  xsd: 'xml',
+  xsl: 'xml',
+  xslt: 'xml',
+  plist: 'xml',
+  json: 'json',
+  jsonc: 'json',
 }
 
 /** One shared loader promise: the first Monaco body pays for the runtime. */

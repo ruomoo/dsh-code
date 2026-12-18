@@ -18,6 +18,8 @@ import {
 import { search, searchKeymap } from '@codemirror/search'
 import { javascript } from '@codemirror/lang-javascript'
 import { markdown } from '@codemirror/lang-markdown'
+import { xml } from '@codemirror/lang-xml'
+import { json } from '@codemirror/lang-json'
 import { python } from '@codemirror/lang-python'
 import { java } from '@codemirror/lang-java'
 import { tags } from '@lezer/highlight'
@@ -54,6 +56,15 @@ const LANGUAGES = {
   md: () => markdown(),
   markdown: () => markdown(),
   java: () => java(),
+  xml: () => xml(),
+  // XML family: one grammar covers all of these.
+  svg: () => xml(),
+  xsd: () => xml(),
+  xsl: () => xml(),
+  xslt: () => xml(),
+  plist: () => xml(),
+  json: () => json(),
+  jsonc: () => json(),
 }
 
 /** The view theme; colors are host tokens so theme switches need no reload. */

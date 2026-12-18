@@ -1,0 +1,5 @@
+{
+  "dependencies": {
+    "@codemirror/lang-xml": "^6.1.0"
+  }
+}

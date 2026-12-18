@@ -36,8 +36,10 @@
     "@codemirror/commands": "^6.11.2",
     "@codemirror/lang-java": "^6.0.2",
     "@codemirror/lang-javascript": "^6.2.5",
+    "@codemirror/lang-json": "^6.0.2",
     "@codemirror/lang-markdown": "^6.5.3",
     "@codemirror/lang-python": "^6.2.1",
+    "@codemirror/lang-xml": "^6.1.0",
     "@codemirror/language": "^6.13.1",
     "@codemirror/search": "^6.7.3",
     "@codemirror/state": "^6.7.6",
@@ -52,9 +54,9 @@
     "github-markdown-css": "^5.9.0",
     "marked": "^15.0.12",
     "monaco-editor": "^0.58.0",
+    "pyright": "^1.1.414",
     "typescript": "^5.9.3",
-    "typescript-language-server": "^5.3.0",
-    "pyright": "^1.1.414"
+    "typescript-language-server": "^5.3.0"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-lsp": ">=0.2.2-rc.5 <0.3.0",
