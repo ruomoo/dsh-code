@@ -24,6 +24,7 @@ import { breadcrumbOf, outlineOf } from './outline.js'
 import { createMonacoEngine } from './monaco.js'
 import { createCodeView } from './body.jsx'
 import { ChangesPanel } from './files/changes-panel.jsx'
+import { PlainFileView } from './plain-file.jsx'
 import { registerFiles } from './files/register.js'
 
 /* eslint-disable-next-line import/no-unresolved -- CSS is inlined by esbuild's text loader. */
@@ -280,6 +281,18 @@ body:not([data-ds-dark-theme]) .dsh-code-viewer .cv-editor {
 .cv-changes-commit-chip:hover { color: var(--dsw-alias-label-primary);
   background: var(--dsw-alias-interactive-bg-hover); }
 .cv-changes-commit-chip-x { opacity: .7; }
+.cv-plain { display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; }
+.cv-plain-head { flex: 0 0 auto; padding: 6px 12px; border-bottom: 1px solid var(--dsw-alias-border-l1);
+  color: var(--dsw-alias-label-tertiary); font-size: var(--cv-font-meta);
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.cv-plain > .dsh-code-viewer { flex: 1 1 auto; min-height: 0; }
+.cv-plain-switch { display: flex; flex: 0 0 auto; gap: 4px; padding: 4px 10px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1); }
+.cv-plain-view { border: 0; border-radius: var(--dsw-radius-sm); background: transparent; cursor: pointer;
+  padding: 2px 8px; color: var(--dsw-alias-label-secondary);
+  font: inherit; font-size: var(--cv-font-meta); }
+.cv-plain-view:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); }
+.cv-plain-view-on { background: var(--dsw-alias-interactive-bg-active); color: var(--dsw-alias-label-primary); }
 .cv-changes-menu-divider { height: 1px; margin: 4px 2px; background: var(--dsw-alias-border-l1); }
 /* "已提交" opens a hover submenu to the right instead of replacing the list. */
 .cv-changes-sub-wrap { position: relative; }
@@ -664,6 +677,9 @@ const ID = 'dsh-code-plugin/code'
 
 /** Tab kind of the read-only Changes page. */
 const CHANGES_KIND = 'code-changes'
+/** Extensionless-file tab type (Dockerfile / Makefile / *.mk). */
+const PLAIN_ID = 'dsh-code-plugin/plain-file'
+const PLAIN_KIND = 'code-plain-file'
 
 
 /** Implementation id of the optional Monaco renderer; also its slot key. */
@@ -1102,7 +1118,7 @@ const ru = {
   gitManaged: 'Статус git для изменённых файлов',
   noSession: 'Нет рабочего каталога сессии',
 }
-const EXTENSIONS = ['ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'py', 'java', 'md', 'markdown', 'html', 'htm', 'css', 'scss', 'less', 'xml', 'svg', 'xsd', 'xsl', 'xslt', 'plist', 'json', 'jsonc']
+const EXTENSIONS = ["ts", "tsx", "js", "jsx", "mjs", "cjs", "py", "java", "md", "markdown", "html", "htm", "css", "scss", "sass", "less", "yaml", "yml", "sql", "sh", "bash", "zsh", "go", "rs", "c", "h", "cpp", "hpp", "cc", "hxx", "php", "vue", "svelte", "rb", "lua", "swift", "toml", "ini", "dockerfile", "cs", "kt", "xml", "svg", "xsd", "xsl", "xslt", "plist", "json", "jsonc", "env", "gitignore", "gitattributes", "editorconfig", "npmrc", "nvmrc", "prettierrc", "eslintrc", "dockerignore", "mk", "dart", "scala", "groovy", "gradle", "r", "jl", "hs", "clj", "erl", "ml", "fs", "vb", "pl", "ps1", "proto", "diff", "patch", "glsl", "wgsl", "m", "mm", "zig", "nim", "ex", "exs", "hcl", "tf", "tfvars", "bat", "cmd", "json5", "mdx", "astro", "bashrc", "zshrc", "bash_profile", "profile", "npmignore", "prettierignore", "graphql", "gql"]
 
 /**
  * CodeMirror engine adapter: the surface the body drives.
@@ -1207,6 +1223,34 @@ export function createPlugin(React, ReactDOM, primitives) {
         locale: NS,
         inject: () => ({ sidebarRight: ctx.sidebarRight }),
       }, ChangesPanel)), 'code-viewer: changes body')
+
+      // Extensionless files (Dockerfile, Makefile, *.mk): documentPreviews
+      // matches suffixes only, so claim the address with the extension band of
+      // sidebarRightTabs (beats the built-in `text` fallback type) and draw our
+      // own body below.
+      ctx.effect(() => ctx.sidebarRightTabs.register({
+        id: PLAIN_ID,
+        kind: PLAIN_KIND,
+        priority: 'extension',
+        // No separator → matched against the URI path's basename, any depth
+        // (the registry matches case-insensitively).
+        patterns: ['Dockerfile', 'Dockerfile.*', 'Makefile', 'makefile', 'GNUmakefile', 'Jenkinsfile', 'Procfile'],
+        title: (address) => {
+          const name = String(address).slice(String(address).lastIndexOf('/') + 1)
+          try { return decodeURIComponent(name) } catch { return name }
+        },
+      }), 'code-viewer: plain-file tab type')
+
+      // One full CodeView per renderer; the plain-file body picks between them.
+      const plainViews = RENDERERS.map(renderer => createCodeView(
+        renderer.create, ctx, RENDERERS.map(item => item.label),
+      ))
+      const plainLabels = RENDERERS.map(item => item.label)
+      ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
+        name: 'sidebar.right.pane.tab',
+        key: PLAIN_ID,
+        locale: NS,
+      }, props => <PlainFileView {...props} views={plainViews} labels={plainLabels} />)), 'code-viewer: plain-file body')
 
       // Host `sidebar.files.navigator` is a single-seat factory — a second
       // registerFactory throws. Styles hide that host tree beside our body;

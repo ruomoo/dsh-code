@@ -1,0 +1,17 @@
+# YAML sample: nested mappings, lists, anchors.
+service: billing
+version: 1.0
+
+database:
+  host: localhost
+  port: 5432
+
+features:
+  - preview
+  - hover
+
+defaults: &defaults
+  retries: 3
+
+worker:
+  <<: *defaults

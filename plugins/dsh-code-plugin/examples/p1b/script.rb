@@ -1,0 +1,6 @@
+# Ruby sample.
+def greet(name)
+  "hello, #{name}"
+end
+
+puts greet('world')

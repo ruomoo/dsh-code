@@ -16,6 +16,7 @@ import {
   indentOnInput, syntaxHighlighting,
 } from '@codemirror/language'
 import { search, searchKeymap } from '@codemirror/search'
+import { StreamLanguage } from '@codemirror/language'
 import { javascript } from '@codemirror/lang-javascript'
 import { markdown } from '@codemirror/lang-markdown'
 import { xml } from '@codemirror/lang-xml'
@@ -24,6 +25,44 @@ import { python } from '@codemirror/lang-python'
 import { java } from '@codemirror/lang-java'
 import { html } from '@codemirror/lang-html'
 import { css } from '@codemirror/lang-css'
+import { yaml } from '@codemirror/lang-yaml'
+import { sql } from '@codemirror/lang-sql'
+import { shell } from '@codemirror/legacy-modes/mode/shell'
+import { groovy } from '@codemirror/legacy-modes/mode/groovy'
+import { r as rMode } from '@codemirror/legacy-modes/mode/r'
+import { julia } from '@codemirror/legacy-modes/mode/julia'
+import { haskell } from '@codemirror/legacy-modes/mode/haskell'
+import { clojure } from '@codemirror/legacy-modes/mode/clojure'
+import { erlang } from '@codemirror/legacy-modes/mode/erlang'
+import { perl } from '@codemirror/legacy-modes/mode/perl'
+import { powerShell } from '@codemirror/legacy-modes/mode/powershell'
+import { protobuf } from '@codemirror/legacy-modes/mode/protobuf'
+import { diff } from '@codemirror/legacy-modes/mode/diff'
+import { vb } from '@codemirror/legacy-modes/mode/vb'
+import { fSharp, oCaml } from '@codemirror/legacy-modes/mode/mllike'
+import { zig } from 'codemirror-lang-zig'
+import { nim } from 'codemirror-lang-nim'
+import { elixir } from 'codemirror-lang-elixir'
+import { hcl } from 'codemirror-lang-hcl'
+import { terraform } from 'codemirror-lang-terraform'
+import { wgsl } from '@iizukak/codemirror-lang-wgsl'
+import { batch } from '@exercism/codemirror-lang-batch'
+import { json5 } from 'codemirror-json5'
+import { graphql } from 'codemirror-graphql/cm6-legacy/mode.esm.js'
+import { csharp, kotlin, dart, scala, shader, objectiveC, objectiveCpp } from '@codemirror/legacy-modes/mode/clike'
+import { properties } from '@codemirror/legacy-modes/mode/properties'
+import { dockerFile } from '@codemirror/legacy-modes/mode/dockerfile'
+import { toml } from '@codemirror/legacy-modes/mode/toml'
+import { ruby } from '@codemirror/legacy-modes/mode/ruby'
+import { lua } from '@codemirror/legacy-modes/mode/lua'
+import { swift } from '@codemirror/legacy-modes/mode/swift'
+import { sass } from '@codemirror/legacy-modes/mode/sass'
+import { go } from '@codemirror/lang-go'
+import { rust } from '@codemirror/lang-rust'
+import { cpp } from '@codemirror/lang-cpp'
+import { php } from '@codemirror/lang-php'
+import { vue } from '@codemirror/lang-vue'
+import { less } from '@codemirror/lang-less'
 import { tags } from '@lezer/highlight'
 
 /** Syntax palette; the CSS custom properties switch with the host theme. */
@@ -72,7 +111,79 @@ const LANGUAGES = {
   htm: () => html(),
   css: () => css(),
   scss: () => css(),
-  less: () => css(),
+  // P1: config / shell / query formats.
+  yaml: () => yaml(),
+  yml: () => yaml(),
+  sql: () => sql(),
+  sh: () => StreamLanguage.define(shell),
+  bash: () => StreamLanguage.define(shell),
+  zsh: () => StreamLanguage.define(shell),
+  // P1: remaining grammar packages + legacy stream parsers.
+  go: () => go(),
+  rs: () => rust(),
+  c: () => cpp(),
+  h: () => cpp(),
+  cpp: () => cpp(),
+  hpp: () => cpp(),
+  cc: () => cpp(),
+  hxx: () => cpp(),
+  php: () => php(),
+  vue: () => vue(),
+  less: () => less(),
+  svelte: () => html(),
+  sass: () => StreamLanguage.define(sass),
+  rb: () => StreamLanguage.define(ruby),
+  lua: () => StreamLanguage.define(lua),
+  swift: () => StreamLanguage.define(swift),
+  toml: () => StreamLanguage.define(toml),
+  ini: () => StreamLanguage.define(properties),
+  dockerfile: () => StreamLanguage.define(dockerFile),
+  cs: () => StreamLanguage.define(csharp),
+  kt: () => StreamLanguage.define(kotlin),
+  // dotfiles matched by suffix (the leading dot is part of the name).
+  env: () => StreamLanguage.define(properties),
+  bashrc: () => StreamLanguage.define(shell),
+  zshrc: () => StreamLanguage.define(shell),
+  bash_profile: () => StreamLanguage.define(shell),
+  profile: () => StreamLanguage.define(shell),
+  jenkinsfile: () => StreamLanguage.define(groovy),
+  // P1 extras: legacy-modes stream parsers.
+  dart: () => StreamLanguage.define(dart),
+  scala: () => StreamLanguage.define(scala),
+  groovy: () => StreamLanguage.define(groovy),
+  gradle: () => StreamLanguage.define(groovy),
+  r: () => StreamLanguage.define(rMode),
+  jl: () => StreamLanguage.define(julia),
+  hs: () => StreamLanguage.define(haskell),
+  clj: () => StreamLanguage.define(clojure),
+  erl: () => StreamLanguage.define(erlang),
+  ml: () => StreamLanguage.define(oCaml),
+  fs: () => StreamLanguage.define(fSharp),
+  vb: () => StreamLanguage.define(vb),
+  pl: () => StreamLanguage.define(perl),
+  ps1: () => StreamLanguage.define(powerShell),
+  proto: () => StreamLanguage.define(protobuf),
+  diff: () => StreamLanguage.define(diff),
+  patch: () => StreamLanguage.define(diff),
+  glsl: () => StreamLanguage.define(shader),
+  m: () => StreamLanguage.define(objectiveC),
+  mm: () => StreamLanguage.define(objectiveCpp),
+  // P1 extras: community Lezer grammars.
+  zig: () => zig(),
+  nim: () => nim(),
+  ex: () => elixir(),
+  exs: () => elixir(),
+  hcl: () => hcl(),
+  tf: () => hcl(),
+  tfvars: () => hcl(),
+  wgsl: () => wgsl(),
+  bat: () => batch(),
+  cmd: () => batch(),
+  json5: () => json5(),
+  mdx: () => markdown(),
+  astro: () => html(),
+  graphql: () => StreamLanguage.define(graphql),
+  gql: () => StreamLanguage.define(graphql),
 }
 
 /** The view theme; colors are host tokens so theme switches need no reload. */

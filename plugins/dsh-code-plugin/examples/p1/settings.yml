@@ -1,0 +1,7 @@
+# .yml variant of the same grammar.
+name: demo
+items:
+  - id: 1
+    label: "first"
+  - id: 2
+    label: 'second'

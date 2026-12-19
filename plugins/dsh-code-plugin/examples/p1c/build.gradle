@@ -1,0 +1,8 @@
+// Gradle sample (same groovy grammar).
+plugins {
+    id 'java'
+}
+
+repositories {
+    mavenCentral()
+}

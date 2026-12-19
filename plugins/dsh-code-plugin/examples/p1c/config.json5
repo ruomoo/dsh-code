@@ -1,0 +1,6 @@
+// JSON5 sample: comments, unquoted keys, trailing comma.
+{
+  name: 'demo',
+  port: 8080,
+  features: ['preview', 'hover',],
+}

@@ -145,7 +145,7 @@ const report = await page.evaluate(async (text) => {
   const definition = captured.definitions[0]
   check('definition registered', definition !== undefined)
   check('extension tier', definition?.priority === 'extension', definition?.priority)
-  check('scope suffixes', JSON.stringify(definition?.extensions) === JSON.stringify(['ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'py', 'java', 'md', 'markdown', 'html', 'htm', 'css', 'scss', 'less', 'xml', 'svg', 'xsd', 'xsl', 'xslt', 'plist', 'json', 'jsonc']), JSON.stringify(definition?.extensions))
+  check('scope suffixes', JSON.stringify(definition?.extensions) === JSON.stringify(["ts", "tsx", "js", "jsx", "mjs", "cjs", "py", "java", "md", "markdown", "html", "htm", "css", "scss", "sass", "less", "yaml", "yml", "sql", "sh", "bash", "zsh", "go", "rs", "c", "h", "cpp", "hpp", "cc", "hxx", "php", "vue", "svelte", "rb", "lua", "swift", "toml", "ini", "dockerfile", "cs", "kt", "xml", "svg", "xsd", "xsl", "xslt", "plist", "json", "jsonc", "env", "gitignore", "gitattributes", "editorconfig", "npmrc", "nvmrc", "prettierrc", "eslintrc", "dockerignore", "mk", "dart", "scala", "groovy", "gradle", "r", "jl", "hs", "clj", "erl", "ml", "fs", "vb", "pl", "ps1", "proto", "diff", "patch", "glsl", "wgsl", "m", "mm", "zig", "nim", "ex", "exs", "hcl", "tf", "tfvars", "bat", "cmd", "json5", "mdx", "astro", "bashrc", "zshrc", "bash_profile", "profile", "npmignore", "prettierignore", "graphql", "gql"]), JSON.stringify(definition?.extensions))
   check('paged text', definition?.loading === 'text-pages')
   check('no framework anchors', definition?.sourceLines === false)
   check('slot key equals definition id', docSlots[0]?.options?.key === definition?.id)

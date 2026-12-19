@@ -1,0 +1,24 @@
+# 无扩展名文件样例
+
+这些文件走的是我们新增的 `sidebarRightTabs` 扩展类型（`*/Dockerfile`、`Dockerfile.*`、`Makefile`、`GNUmakefile`、`*.mk`），
+因为 `documentPreviews` 只能按 `.<ext>` 后缀匹配，认不出它们。
+
+| 文件 | 匹配 | 语法 |
+|---|---|---|
+| `Dockerfile` | `Dockerfile` | legacy dockerfile |
+| `Makefile` | `Makefile` | 纯文本（暂无 makefile grammar） |
+| `build.mk` | `*.mk` | 纯文本 |
+
+## 怎么测
+
+在文件树里点开 `plugins/dsh-code-plugin/examples/plain/Dockerfile`：
+
+- 应该由**我们的查看器**接管（顶部显示一行路径，下面是带行号/折叠的 CodeMirror）；
+- 不再是宿主内置的纯文本预览；
+- tab 标题显示文件名 `Dockerfile`。
+
+## 限制
+
+- 只覆盖这几个文件名/后缀：`Dockerfile`、`Dockerfile.*`、`Makefile`、`makefile`、`GNUmakefile`、`*.mk`；
+- 没有 LSP 语义（与其它未接 LSP 的格式一样）；
+- Makefile 暂无语法高亮（没有现成 grammar，legacy-modes 里也没有）。

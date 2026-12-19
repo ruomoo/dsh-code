@@ -18,23 +18,29 @@
 | `.json` `.jsonc` | ✅ | ✅ lang-json | ✅ json | ❌ 未配置 | JSONC 按严格 JSON 解析 |
 | `.jsx` `.mjs` `.cjs` | ✅ | ✅ | ✅ javascript | ✅（同一 server） | P0 已登记 |
 | `.html` `.htm` | ✅ | ✅ lang-html（已显式进 devDependencies） | ✅ html | — | P0 已登记 |
-| `.css` `.scss` `.less` | ✅ | ✅ lang-css（已显式进 devDependencies） | ✅ css / scss / less | — | P0 已登记 |
-| `.yml` `.yaml` | ❌ | ❌ | ✅ yaml | ❌ | 见 2.B |
-| `.sh` `.bash` `.zsh` | ❌ | ❌ | ✅ shell | ❌ | 见 2.B |
-| `.go` | ❌ | ❌ | ✅ go | ❌ | 见 2.B |
-| `.rs` | ❌ | ❌ | ✅ rust | ❌ | 见 2.B |
-| `.c` `.h` `.cpp` `.hpp` | ❌ | ✅/⚠️ lang-cpp 需装 | ✅ c/cpp | ❌ | 见 2.B |
-| `.cs` | ❌ | ❌ | ✅ csharp | ❌ | 见 2.B |
-| `.php` | ❌ | ✅/⚠️ lang-php 需装 | ✅ php | ❌ | 见 2.B |
-| `.rb` | ❌ | ❌ | ✅ ruby | ❌ | 见 2.B |
-| `.kt` | ❌ | ❌ | ✅ kotlin | ❌ | 见 2.B |
-| `.swift` | ❌ | ❌ | ✅ swift | ❌ | 见 2.B |
-| `.sql` | ❌ | ✅/⚠️ lang-sql 需装 | ✅ sql | ❌ | 见 2.B |
-| `.toml` `.ini` | ❌ | ❌ | ✅ toml / ini | — | 见 2.B |
-| `.lua` | ❌ | ❌ | ✅ lua | ❌ | 见 2.B |
-| `.vue` `.svelte` | ❌ | ⚠️ lang-vue 需装 | ✅ vue（svelte 走 html） | — | 见 2.D |
-| `Dockerfile` `Makefile` | ❌ | — | ✅ dockerfile / makefile | — | **无扩展名**，见 2.C |
-| `.gitignore` `.env` | ❌ | — | ✅ plaintext 等 | — | 特殊文件名，见 2.C |
+| `.css` `.scss` `.sass` `.less` | ✅ | ✅ lang-css / lang-less / legacy sass | ✅ css / scss / less | — | P0 + P1 |
+| `.yml` `.yaml` | ✅ | ✅ lang-yaml | ✅ yaml | ❌ | P1 已实施 |
+| `.sh` `.bash` `.zsh` | ✅ | ✅ legacy-modes shell | ✅ shell | ❌ | P1 已实施 |
+| `.go` | ✅ | ✅ lang-go | ✅ go | ❌ | P1 已实施 |
+| `.rs` | ✅ | ✅ lang-rust | ✅ rust | ❌ | P1 已实施 |
+| `.c` `.h` `.cpp` `.hpp` `.cc` `.hxx` | ✅ | ✅ lang-cpp | ✅ c / cpp | ❌ | P1 已实施 |
+| `.cs` | ✅ | ✅ legacy clike csharp | ✅ csharp | ❌ | P1 已实施 |
+| `.php` | ✅ | ✅ lang-php | ✅ php | ❌ | P1 已实施 |
+| `.rb` | ✅ | ✅ legacy ruby | ✅ ruby | ❌ | P1 已实施 |
+| `.kt` | ✅ | ✅ legacy clike kotlin | ✅ kotlin | ❌ | P1 已实施 |
+| `.swift` | ✅ | ✅ legacy swift | ✅ swift | ❌ | P1 已实施 |
+| `.sql` | ✅ | ✅ lang-sql | ✅ sql | ❌ | P1 已实施 |
+| `.toml` `.ini` | ✅ | ✅ legacy toml / properties | ✅ toml / ini | — | P1 已实施 |
+| `.lua` | ✅ | ✅ legacy lua | ✅ lua | ❌ | P1 已实施 |
+| `.vue` `.svelte` | ✅ | ✅ lang-vue / html 近似（svelte） | ✅ vue（svelte 走 html） | — | P1 已实施 |
+| `*.dockerfile`（如 `app.dockerfile`） | ✅ | ✅ legacy dockerfile | ✅ dockerfile | — | P1 已实施 |
+| `.mk` | ✅ | ❌（无 makefile grammar） | — | — | 按后缀 `mk` 走普通 documentPreviews 路径 |
+| `Dockerfile` `Dockerfile.*` `Makefile` `GNUmakefile` | ✅ | ✅ legacy dockerfile（Dockerfile）；Makefile 纯文本 | ✅ dockerfile | — | **P3 已实施**：`sidebarRightTabs` 扩展类型 + `PlainFileView`，见 2.C |
+| `.env` `.gitignore` `.gitattributes` `.editorconfig` `.npmrc` `.nvmrc` `.prettierrc` `.eslintrc` `.dockerignore` | ✅ | ✅ `env`→properties；其余纯文本 | ✅ `env`→ini；其余 plaintext | — | 点文件：文件名自带点，按后缀登记（见 2.C） |
+| `.dart` `.scala` `.groovy` `.gradle` `.r` `.jl` `.hs` `.clj` `.erl` `.ml` `.fs` `.vb` `.pl` `.ps1` `.proto` `.diff` `.patch` `.glsl` `.m` `.mm` | ✅ | ✅ legacy-modes | 部分 ✅ | ❌ | 补漏已接入 |
+| `.zig` `.nim` `.ex` `.exs` `.hcl` `.tf` `.tfvars` `.wgsl` `.bat` `.cmd` `.json5` `.mdx` `.astro` | ✅ | ✅ 社区 grammar（zig/nim/elixir/hcl/terraform/wgsl/batch/json5）；mdx→markdown、astro→html 近似 | 部分 ✅ | ❌ | 补漏已接入 |
+| `Jenkinsfile` `Procfile` `.bashrc` `.zshrc` `.bash_profile` `.profile` `.npmignore` `.prettierignore` | ✅ | ✅ `.bashrc/.zshrc/...`→shell；Jenkinsfile→groovy；其余纯文本 | 部分 ✅ | — | `sidebarRightTabs` patterns + 点文件后缀，补漏已接入 |
+| `.graphql` `.gql` | ✅ | ✅ `codemirror-graphql/cm6-legacy/mode.esm.js`（包根缺 index.js，走子路径 + StreamLanguage） | ✅ graphql | ❌ | 补漏已接入 |
 
 图例：✅ 已有；⚠️ 包存在但未接入/依赖未显式声明；❌ 缺。
 
@@ -55,133 +61,164 @@
 
 ## 2. 缺口分类
 
-### A. 零依赖就能补（只差登记）——P0 已实施
+> **状态**：预览侧（语法/高亮/大纲）已全部实施——P0、P1、P1 补漏、P3 均已完成；
+> 只剩 **D. 语言服务器（LSP 语义）** 未做（目前只接了 TS/JS + Python）。
 
-样例文件：`plugins/dsh-code-plugin/examples/web/`（app.jsx、helper.mjs、legacy.cjs、index.html、fragment.htm、style.css、theme.scss、print.less，另附 README 说明每个文件看什么）。
+### A. 零依赖就能补 —— P0 已实施
 
-这些格式的 CodeMirror 语法已经可用（或已是传递依赖），Monaco 侧也已支持，只缺：
+已登记：`.jsx` `.mjs` `.cjs` `.html` `.htm` `.css` `.scss` `.less`，并把 `@codemirror/lang-html`、
+`@codemirror/lang-css` 写进了 `devDependencies`（之前只是传递依赖）。`src/client/monaco.js` 的
+`MONACO_LANGUAGES`、`codemirror.js` 的 `LANGUAGES`、harness 的 suffix 断言同步更新。
 
-1. `EXTENSIONS` 数组登记；
-2. `src/client/monaco.js` 的 `MONACO_LANGUAGES` 映射；
-3. `src/client/codemirror.js` 的 `LANGUAGES` 映射（`jsx`/`mjs`/`cjs` 已有）；
-4. `test/harness.mjs` 的 scope suffix 断言。
+样例：`examples/web/`（app.jsx、helper.mjs、legacy.cjs、index.html、fragment.htm、style.css、
+theme.scss、print.less）。
 
-| 扩展名 | CodeMirror 映射 | Monaco 映射 |
-|---|---|---|
-| `.jsx` | `javascript({ jsx: true })` | `javascript` |
-| `.mjs` `.cjs` | `javascript()` | `javascript` |
-| `.html` `.htm` | `html()`（`@codemirror/lang-html`） | `html` |
-| `.css` | `css()`（`@codemirror/lang-css`） | `css` |
-| `.scss` `.less` | `css()`（近似；严格需 lang-sass/lang-less 可选） | `scss` / `less` |
+### B. 需要新增语法包 —— P1 已实施（含补漏）
 
-注意：`lang-html`、`lang-css` 目前在 `node_modules` 里只是**传递依赖**（随 lang-markdown 等），需要写进 `devDependencies`（与其它 `@codemirror/*` 一致，构建时打进 bundle，不进运行时依赖）。
+**官方 `@codemirror/lang-*`（devDependencies，打进 dist/client.js）**
 
-### B. 需要新增语法包（高亮/折叠/大纲）
+| 后缀 | 包 |
+|---|---|
+| `.yaml` `.yml` | `lang-yaml` |
+| `.sql` | `lang-sql` |
+| `.go` `.rs` `.c` `.h` `.cpp` `.hpp` `.cc` `.hxx` | `lang-go` `lang-rust` `lang-cpp` |
+| `.php` `.vue` `.less` | `lang-php` `lang-vue` `lang-less` |
+| `.ts` `.tsx` `.js` `.jsx` `.mjs` `.cjs` | `lang-javascript` |
+| `.py` `.java` `.md` `.xml` `.json` `.html` `.css` | 原有 |
 
-按使用频率分批。首发建议：**yaml + shell + sql + go + rust + toml/ini + dockerfile**。
+**`@codemirror/legacy-modes`（StreamLanguage）**
 
-| 扩展名 | 候选 CodeMirror 包 | Monaco 语言 id | 备注 |
-|---|---|---|---|
-| `.yml` `.yaml` | `@codemirror/lang-yaml` | `yaml` | 与 CI/K8s 配置强相关，优先 |
-| `.sh` `.bash` `.zsh` | `@codemirror/legacy-modes/mode/shell` | `shell` | 官方无独立 lang-shell |
-| `.sql` | `@codemirror/lang-sql` | `sql` | |
-| `.go` | 需确认官方包；否则 `legacy-modes` | `go` | |
-| `.rs` | `@codemirror/lang-rust` | `rust` | |
-| `.c` `.h` `.cpp` `.hpp` | `@codemirror/lang-cpp` | `c` / `cpp` | |
-| `.cs` | 需确认；否则 `legacy-modes` | `csharp` | |
-| `.php` | `@codemirror/lang-php` | `php` | |
-| `.rb` | 需确认；否则 `legacy-modes` | `ruby` | |
-| `.kt` | 需确认；否则 `legacy-modes` | `kotlin` | |
-| `.swift` | 需确认；否则 `legacy-modes` | `swift` | |
-| `.lua` | 需确认；否则 `legacy-modes` | `lua` | |
-| `.toml` | 需确认；否则 `legacy-modes` | `toml` | |
-| `.ini` | `legacy-modes/mode/properties` | `ini` | |
-| `.vue` | `@codemirror/lang-vue` | `vue` | 需嵌套 html/js/css |
-| `.svelte` | 无官方；`lang-html` 近似 | `html` | 复杂表达式会不完整 |
+`sh/bash/zsh`、`ruby/lua/swift/toml`、`ini(properties)`、`dockerfile`、`cs/kotlin`、`sass`，
+以及补漏：`dart scala groovy/gradle r julia haskell clojure erlang ocaml ml fsharp fs vb perl powershell
+protobuf diff/patch glsl shader m/mm(objectiveC/Cpp)`。
 
-> 包名以本地 `npm view` 结果为准（离线环境装不了，实施前先联网确认）。
+**社区 Lezer grammar（devDependencies）**
 
-### C. 特殊文件名（无扩展名）
+`codemirror-lang-zig`、`codemirror-lang-nim`、`codemirror-lang-elixir`、`codemirror-lang-hcl`、
+`codemirror-lang-terraform`、`@iizukak/codemirror-lang-wgsl`、`@exercism/codemirror-lang-batch`、
+`codemirror-json5`；GraphQL 走 `codemirror-graphql/cm6-legacy/mode.esm.js`（包根缺 index.js，走子路径）；
+`mdx` → markdown 近似，`astro` → html 近似。
 
-文档预览注册按 `extensions` 匹配，`Dockerfile`、`Makefile`、`.gitignore`、`.env`、`Jenkinsfile` 这类**没有扩展名**或**点文件**不在能力范围内。
+样例：`examples/p1/`（yaml/shell/sql）、`examples/p1b/`（其余 P1 语言）、`examples/p1c/`（补漏）。
 
-两条路：
+### C. 特殊文件名 —— P3 已实施
 
-1. 确认宿主 `documentPreviews.register` 是否支持 `filenames` / glob（需查宿主 API）；支持就登记，不支持则暂不支持，写入降级矩阵；
-2. 或仅对这些文件用“按名称推断语言”做编辑器内部高亮（预览仍由宿主接管）——但拿不到我们的树/变更面板，不推荐。
+1. **点文件**：文件名自带点，`filename.endsWith("." + ext)` 成立，按后缀登记即可。已加：
+   `env gitignore gitattributes editorconfig npmrc nvmrc prettierrc eslintrc dockerignore`
+   `bashrc zshrc bash_profile profile npmignore prettierignore`。
+   `.env.local` 这类双后缀不会被 `env` 匹配。样例 `examples/dotfiles/`。
+2. **无点文件名**：`documentPreviews` 只有 `extensions`，认不出来。用 `sidebarRightTabs` 注册
+   `priority: 'extension'` 的类型：
+   - `patterns: ['Dockerfile', 'Dockerfile.*', 'Makefile', 'makefile', 'GNUmakefile', 'Jenkinsfile', 'Procfile']`
+     （无分隔符的 pattern 按地址 basename 匹配、任意深度、大小写不敏感）；
+   - `*.mk` 有后缀，直接登记 `mk` 进 `EXTENSIONS`；
+   - 同 id body 是 `src/client/plain-file.jsx` 的 `PlainFileView`：`/read` 取文本后交给完整的
+     `createCodeView`（每个 renderer 一份）——面包屑、文件树、变更/终端按钮都在；顶部另有一条自绘的
+     CodeMirror ⇄ Monaco 切换条（documentPreviews 的渲染器下拉不适用于自定义标签页）。
+   - 样例：`examples/plain/`（Dockerfile / Makefile / build.mk）、`examples/p1c/` 的 Jenkinsfile/Procfile。
+   - 限制：只覆盖以上名字；Makefile 暂无 grammar；`Jenkinsfile` 用 groovy；`Procfile` 纯文本。
 
-### D. 语言服务器（语义能力）
+### D. 语言服务器（语义能力）——未实施
 
 要与 p02 的 LSP 方案一致：**插件只声明、profile 提供、enable-lsp 写入配置**。
+DSH 只提供 `ctx.lsp` 这个缝；每个语言要真正有 Cmd+Click / 悬浮 / 引用，需要
+① 装对应语言服务器、② `lsp-stdio.servers` 里配 `command` 与 `extensionToLanguage`、③ 重启。
 
-| 语言 | 服务器 | 命令 | 备注 |
-|---|---|---|---|
-| Java | JDT LS | `jdtls` | 需要 JDK，配置较重 |
-| Go | `gopls` | `gopls` | |
-| Rust | `rust-analyzer` | `rust-analyzer` | |
-| C/C++ | `clangd` | `clangd` | |
-| C# | OmniSharp / csharp-ls | — | |
-| PHP | `intelephense` | — | |
-| Ruby | `solargraph` | — | |
-| Kotlin | `kotlin-language-server` | — | |
-| Lua | `lua-language-server` | — | |
-| YAML | `yaml-language-server` | — | 也提供 schema 校验 |
-| JSON | `vscode-json-languageserver` | — | 需确认 DSH 的 lsp-stdio 是否支持 |
-| Bash | `bash-language-server` | — | |
-| SQL | `sql-language-server` / `sqls` | — | |
+**当前 profile 只配了 2 个**：`typescript-language-server`（`.ts .tsx .js .jsx .mjs .cjs`）、`pyright`（`.py`）。
+其余 90 多个后缀全部只有语法高亮。下面是每个已支持格式对应的**候选服务器**（全量清单，均未配置）：
 
-这些服务器体积普遍很大（几十到几百 MB），**不建议随插件 dependencies 安装**；建议仍由 `enable-lsp` 检测并按需提示用户安装，`servers` 配置以 profile 为准。
+| 格式（后缀） | 语言服务器 | 备注 |
+|---|---|---|
+| `.ts .tsx .js .jsx .mjs .cjs` | `typescript-language-server` | ✅ 已配置 |
+| `.py` | `pyright` | ✅ 已配置 |
+| `.java` | Eclipse JDT LS `jdtls` | 需要 JDK |
+| `.go` | `gopls` | |
+| `.rs` | `rust-analyzer` | |
+| `.c .h .cpp .hpp .cc .hxx .m .mm` | `clangd` | 建议有 `compile_commands.json` |
+| `.cs` | `csharp-ls` / OmniSharp | |
+| `.vb` | OmniSharp | |
+| `.php` | `intelephense` | |
+| `.rb` | `ruby-lsp` / `solargraph` | |
+| `.kt` | `kotlin-language-server` | |
+| `.swift` | `sourcekit-lsp` | 随 Xcode toolchain |
+| `.lua` | `lua-language-server` | |
+| `.yaml .yml` | `yaml-language-server` | 也做 schema 校验 |
+| `.json .jsonc` | `vscode-json-languageserver` | |
+| `.json5` | `vscode-json-languageserver`（近似） | JSON5 专用较少 |
+| `.html .htm .css .scss .less` | `vscode-langservers-extracted`（html/css） | 一个包带 html/css/json |
+| `.vue` | Volar（`vue-language-server`） | |
+| `.svelte` | `svelte-language-server` | |
+| `.astro` | `@astrojs/language-server` | |
+| `.md .markdown .mdx` | `marksman` / `markdown-oxide` | |
+| `.sh .bash .zsh .bashrc .zshrc .profile .bash_profile` | `bash-language-server` | |
+| `.ps1` | PowerShell Editor Services | |
+| `.sql` | `sql-language-server` / `sqls` | |
+| `Dockerfile` / `*.dockerfile` | `dockerfile-language-server-nodejs` | |
+| `.hcl .tf .tfvars` | `terraform-ls` | |
+| `.graphql .gql` | `graphql-language-service-server` | |
+| `.proto` | `buf lsp` / `protols` | |
+| `.zig` | `zls` | |
+| `.nim` | `nimlangserver` | |
+| `.ex .exs` | `elixir-ls` | |
+| `.dart` | Dart analysis server | 随 Dart SDK |
+| `.scala` | Metals | |
+| `.groovy .gradle` | `groovy-language-server` | 社区 |
+| `.r` | R `languageserver` | |
+| `.jl` | `LanguageServer.jl` | |
+| `.hs` | `haskell-language-server` | |
+| `.clj` | `clojure-lsp` | |
+| `.erl` | `erlang_ls` | |
+| `.ml` | `ocaml-lsp` | |
+| `.fs` | `fsautocomplete` | |
+| `.pl` | `Perl::LanguageServer` / `perlnavigator` | |
+| `.glsl` | `glsl-language-server` | |
+| `.wgsl` | `wgsl-analyzer` | |
+| `.xml .svg .xsd .xsl .xslt .plist` | `lemminx` | XML 家族 |
+| `.toml` | `taplo` | 官方 TOML LSP |
+| `.mk` / `Makefile` | 社区 `makefile-language-server`（无主流） | |
+| `.ini`、`.env`、`.diff`、`.patch`、`.bat`、`.cmd` 等其余点文件 | 无主流语言服务器 | |
 
-## 3. 分阶段实现方案
+这些服务器体积普遍很大（几十到几百 MB），**不建议随插件 dependencies 安装**；
+仍由 `enable-lsp` 检测并按需提示用户安装，`servers` 配置以 profile 为准。
+有些需要额外环境（`clangd` 要编译数据库、`jdtls` 要 JDK、`pyright` 要 pythonPath 等）。
+迁移到 0.3 时 `@deepseek-ai/dsh-lsp*` 已从 0.2.2-rc.5 升到 0.3.0-rc.4（否则被兼容性检查禁用）。
 
-### P0（零新增依赖，1 小时内）
+**建议的接入优先级**（按常见度）：Go（gopls）→ Rust（rust-analyzer）→ Java（jdtls）→
+C/C++（clangd）→ YAML（yaml-language-server）→ JSON（vscode-json-languageserver）→ Shell（bash-language-server）。
 
-- 登记 `.jsx`、`.mjs`、`.cjs`、`.html`、`.htm`、`.css`、`.scss`、`.less`；
-- 把 `@codemirror/lang-html`、`@codemirror/lang-css` 写进 `devDependencies`；
-- 补 `MONACO_LANGUAGES` 与 `LANGUAGES`；
-- 更新 harness suffix 断言，构建 + 59 项测试。
+## 3. 实施记录（全部完成，除 P2）
 
-**验收**：打开 `.jsx/.mjs/.cjs/.html/.css` 有高亮；TS/JS 的 LSP 照常工作；Monaco 切换后语言正确。
+| 阶段 | 内容 | 状态 |
+|---|---|---|
+| P0 | jsx/mjs/cjs/html/css/scss/less + lang-html/lang-css devDeps | ✅ |
+| P1 | yaml、shell、sql → 后续：go/rust/cpp/php/vue/less、legacy ruby/lua/swift/toml/ini/dockerfile/cs/kt/sass | ✅ |
+| P1 补漏 | legacy-modes: dart/scala/groovy/r/julia/haskell/clojure/erlang/ocaml/fsharp/vb/perl/powershell/protobuf/diff/shader/objectiveC；社区包: zig/nim/elixir/hcl/terraform/wgsl/batch/json5/graphql；mdx/astro 近似 | ✅ |
+| P3 | 点文件后缀 + `sidebarRightTabs` 无点文件名类型 + PlainFileView（复用 CodeView） | ✅ |
+| P2 | 语言服务器（gopls、rust-analyzer、clangd、jdtls、yaml-language-server、bash-language-server …） | ⏳ 未做 |
 
-### P1（新增语法包，最常用 7 类）
+**bundle 体积轨迹**（`dist/client.js`）：886KB（P0）→ 941.8KB（P1 首批）→ 1.35MB（P1 全量）
+→ 1.73MB（补漏）→ 2.08MB（+graphql-language-service）。`EXTENSIONS`：50 → 98 → 100 项。
 
-- 安装并映射：`lang-yaml`、`legacy-modes`（shell/ini/properties）、`lang-sql`、`lang-cpp`、（go/rust 待确认包）；
-- 补 `MONACO_LANGUAGES`：`yml/yaml/sh/bash/zsh/sql/go/rs/c/h/cpp/hpp/toml/ini`；
-- 更新 harness、locales 不变；
-- 评估 bundle 体积增量（每包几十 KB 级，可接受）。
-
-**验收**：每类文件打开有高亮/折叠；`bundle size` 记录；大纲至少能识别函数/类节点（若 Lezer 节点名不同，补 `DECLARATIONS`/`NAME_NODES`）。
-
-### P2（语言服务器，可选、按需）
-
-- `enable-lsp.mjs` 扩展为“按语言检测”：`gopls`、`rust-analyzer`、`clangd`、`jdtls`、`yaml-language-server`、`bash-language-server` 等；
-- 写入 `lsp-stdio.servers` 的 `extensionToLanguage`；
-- 仍保持“缺服务器 → 仅语义降级，插件整体可用”。
-
-**验收**：`Cmd+Click`/悬浮/引用在对应语言上生效；缺服务器时给出明确提示而非报错。
-
-### P3（特殊文件名，可选）
-
-- 调研宿主 `documentPreviews.register` 是否支持 `filenames`/glob；
-- 支持则登记 `Dockerfile`、`Makefile`、`.gitignore`、`.env` 等；
-- 不支持则明确记录为已知限制。
+**验收**：`node scripts/build.mjs && node test/harness.mjs` 59/59；locale 8×69。
+`test/harness.mjs` 的 suffix 断言随 `EXTENSIONS` 同步。
 
 ## 4. 风险与约束
 
 | 风险 | 处理 |
 |---|---|
-| bundle 体积 | 每加一个 Lezer grammar 约 +50–150KB；P1 后复核 `dist/client.js` 体积并记录 |
-| 大纲缺失符号 | 部分语法节点名不在 `DECLARATIONS`/`NAME_NODES` 中，需要逐个 grammar 补映射 |
+| bundle 体积 | 已从 886KB 涨到 2.08MB（100 后缀 + 社区 grammar + graphql-language-service）；后续可考虑按需懒加载 |
+| 大纲缺失符号 | 大多数新增语言用 legacy stream parser，没有 Lezer 树 → 无大纲/面包屑；Lezer 语言要看 `DECLARATIONS`/`NAME_NODES` 是否涵盖 |
 | 语言服务器不可得 | 不内置、不进 `dependencies`，由 `enable-lsp` 检测并提示 |
-| 宿主注册能力 | 无扩展名文件可能无法接管，先查 API 再决定 |
-| 测试 | 每阶段更新 `test/harness.mjs` 的 suffix 断言；新增语言要加入 Monaco 映射验证 |
-| 语义与语法不一致 | 例如 JSONC 按 JSON 严格解析、Svelte 用 html 近似——在文档标注“已知限制” |
+| 社区包质量 | zig/nim/elixir/hcl/terraform/wgsl/batch/json5/graphql 是社区包（版本较老/单一维护者），升级 DSH 或 CodeMirror 时要回归 |
+| 语法近似 | mdx→markdown、astro→html、svelte→html、json5→json5、scss/sass 各用其 grammar；在文档标注 |
+| 测试 | 每加后缀更新 `test/harness.mjs` 的 suffix 断言；Monaco 映射要逐个核对 |
 
-## 5. 结论 / 建议排序
+## 5. 结论
 
-1. **先做 P0**：零成本补齐 `.jsx/.mjs/.cjs/.html/.css`，马上见效。
-2. **再做 P1 的 yaml + shell + sql**：日常配置与脚本最高频。
-3. **LSP（P2）按需推进**：优先 Go / Rust（若你团队常用），仍遵守“插件不内置服务器”的既定方案。
-4. 特殊文件名（P3）视宿主 API 能力决定。
+预览覆盖已完成：`EXTENSIONS` 100 项 + 无点文件名 pattern（Dockerfile/Makefile/Jenkinsfile/Procfile）
++ 点文件后缀。**剩下的唯一缺口是 LSP 语义**：
+- 只有 TS/JS（typescript-language-server）与 Python（pyright）有跳转/悬浮/引用；
+- 其余语言（Go、Rust、Java、C/C++、YAML…）需按 p02 的方案逐个接 language server，
+  由 `enable-lsp` 检测、profile 提供。
 
-以上确认后，按阶段改代码并同步 harness、文档与 p02 的能力矩阵。
+下一步：按需接 P2（优先团队常用语言：Go / Rust / Java）。
