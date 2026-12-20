@@ -287,6 +287,21 @@ export function createFilesPanel({ ctx, page = false }) {
       }
     }, [refreshTree])
 
+    // The host preview header's reload button reloads the file content only; use
+    // the same click to refresh our file tree as well (we no longer have a
+    // separate refresh button in the search field).
+    useEffect(() => {
+      const onReloadClick = (event) => {
+        const target = event.target instanceof Element
+          ? event.target.closest('[data-textpreview-tool="reload"], [data-textpreview-reload-now]')
+          : null
+        if (target === null) return
+        window.setTimeout(() => { void refreshTree() }, 250)
+      }
+      document.addEventListener('click', onReloadClick, true)
+      return () => document.removeEventListener('click', onReloadClick, true)
+    }, [refreshTree])
+
     useEffect(() => {
       // A different workspace must not inherit the previous tree.
       if (cache.sessionId !== null && cache.sessionId !== sessionId) {
@@ -295,9 +310,11 @@ export function createFilesPanel({ ctx, page = false }) {
         setGitMarks({})
       }
       // The Remote may still be acquiring; list again as soon as it exists.
-      whenRemote(() => { void loadRoot(); void refreshGit() })
-      void loadRoot()
-      void refreshGit()
+      // Refresh the root AND every expanded directory: after a remount (e.g.
+      // the host reload button re-rendering the preview) expanded state comes
+      // from the module cache, so a root-only load would keep stale children.
+      whenRemote(() => { void refreshTree() })
+      void refreshTree()
       // `git status` walks the whole work tree, so poll slowly and only while
       // the navigator is actually on screen.
       const id = window.setInterval(() => {
@@ -305,7 +322,7 @@ export function createFilesPanel({ ctx, page = false }) {
         void refreshGit()
       }, 15000)
       return () => window.clearInterval(id)
-    }, [loadRoot, refreshGit])
+    }, [refreshTree, refreshGit])
 
     // Keep the preview highlight in sync with the open helper's memory.
     useEffect(() => {
@@ -436,19 +453,27 @@ export function createFilesPanel({ ctx, page = false }) {
           props.onAddToChat?.(entry.path)
           return
         }
+        // Reveal does not need the file's content. Reading it first broke
+        // directories (readFileOf throws on a folder) and skipped the reveal.
+        if (action === 'reveal') {
+          const result = await revealFileOf(sessionId, entry.path)
+          if (result?.ok === true) {
+            setError(null)
+          } else {
+            console.warn('[dsh-code-plugin] reveal failed', result)
+            setError(String(result?.reason ?? 'reveal failed'))
+          }
+          return
+        }
         const file = await readFileOf(sessionId, entry.path)
         if (action === 'path') {
           await copyText(file.absolutePath)
         } else if (action === 'content') {
           await copyText(file.text)
-        } else if (action === 'reveal') {
-          await revealFileOf(sessionId, entry.path)
-        } else if (action === 'chat') {
-          // A path reference is enough: the model can read the file itself.
-          props.onAddToChat?.(entry.path)
         }
       } catch (error) {
         console.warn('[dsh-code-plugin] file action failed', action, error)
+        setError(String(error?.message ?? error))
       }
     }
 
@@ -486,14 +511,6 @@ export function createFilesPanel({ ctx, page = false }) {
               placeholder={t('searchFiles')}
               onChange={event => setQuery(event.target.value)}
             />
-            <button type="button" className="cv-files-searchtool"
-              title={t('reload')} aria-label={t('reload')}
-              onClick={() => { void refreshTree() }}>
-              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                <path d="M13 8a5 5 0 1 1-1.6-3.7M13 3.2V6h-2.8" stroke="currentColor" strokeWidth="1.4"
-                  strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </button>
             <button type="button" className="cv-files-searchtool"
               title={showHidden ? t('hideHidden') : t('showHidden')}
               aria-pressed={showHidden}

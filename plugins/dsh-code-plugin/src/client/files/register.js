@@ -127,5 +127,6 @@ export function registerFiles(ctx) {
   style.textContent = FILES_CSS
   document.head.appendChild(style)
   ctx.effect(() => () => style.remove(), 'code-viewer: files styles')
+  ctx.effect(() => () => disposeTabMarks(), 'code-viewer: tab marks')
   console.info('[dsh-code-plugin] files tree styles installed (in-body; host navigator suppressed)')
 }

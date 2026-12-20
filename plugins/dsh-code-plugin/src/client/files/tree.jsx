@@ -92,6 +92,7 @@ export function FileTree({
   const { useEffect, useRef } = React
   const treeRef = useRef(null)
   const currentRow = useRef(null)
+  const scrolledFor = useRef(null)
   const lastOpen = useRef({ path: '', time: 0 })
   const restoreKey = sessionId ?? ''
 
@@ -145,21 +146,37 @@ export function FileTree({
     }
   }
 
+  const expandedKey = shownExpanded.join('|')
+
   // Restore scroll after the rows exist (empty on the first render after remount).
+  // Depend on primitive keys only: `entries`/`expanded` are new objects each
+  // render after the factory migration, which made this effect run on EVERY
+  // render and reset the scroll position the scroll-to-current had just set.
   useEffect(() => {
     const node = treeRef.current
     if (node === null || treeEntries.length === 0) return
     const saved = scrollMemory.get(restoreKey)
     if (saved === undefined || Math.abs(node.scrollTop - saved) < 1) return
     node.scrollTop = saved
-  }, [entries, expanded, restoreKey])
+  }, [expandedKey, treeEntries.length, restoreKey])
 
-  // Keep the current row in view when the active file changes.
+  // Keep the current row in view when the active file changes. The row is
+  // often not drawn yet: switching tabs expands its ancestor directories
+  // asynchronously, so re-run when the expansion / entry count changes too
+  // (the pre-factory version had the same deps).
   useEffect(() => {
     if (currentPath !== null && currentRow.current !== null) {
+      scrolledFor.current = currentPath
       currentRow.current.scrollIntoView?.({ block: 'nearest' })
+      scrollMemory.set(restoreKey, treeRef.current?.scrollTop ?? 0)
     }
-  }, [currentPath])
+    console.info('[dsh-code-plugin] scroll current row', {
+      currentPath,
+      hasRow: currentRow.current !== null,
+      expandedKey,
+      entries: treeEntries.length,
+    })
+  }, [currentPath, expandedKey, treeEntries.length])
 
   /** First click opens a preview; a second click on the same row toggles pin. */
   const handleOpen = (entry) => {
@@ -181,7 +198,17 @@ export function FileTree({
     directories,
     highlight: needle.length > 0 ? query.trim() : undefined,
     current: currentPath ?? undefined,
-    currentRef: (node) => { currentRow.current = node },
+    currentRef: (node) => {
+      currentRow.current = node
+      // The effect above can miss the moment the row is first drawn (after an
+      // async ancestor expansion). The ref callback runs exactly when the
+      // factory attaches the current row, so scroll here too.
+      if (node !== null && scrolledFor.current !== currentPath) {
+        scrolledFor.current = currentPath
+        node.scrollIntoView?.({ block: 'nearest' })
+        scrollMemory.set(restoreKey, treeRef.current?.scrollTop ?? 0)
+      }
+    },
     onToggle: (entry) => { onToggle(entry.path) },
     onOpen: handleOpen,
     rowTriggerProps: (entry) => ({

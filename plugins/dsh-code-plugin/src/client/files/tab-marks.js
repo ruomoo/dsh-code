@@ -15,9 +15,16 @@ let markedId = null
 /** @type {HTMLStyleElement | null} */
 let styleElement = null
 
-/** Create the style element lazily. */
+/** Create the style element lazily, reusing (and deduping) any left by a
+ * previous module instance after a hot reload. */
 function ensureStyle() {
   if (styleElement !== null) return styleElement
+  const existing = [...document.querySelectorAll('style[data-code-viewer-tab-mark]')]
+  if (existing.length > 0) {
+    styleElement = existing[0]
+    for (const extra of existing.slice(1)) extra.remove()
+    return styleElement
+  }
   styleElement = document.createElement('style')
   styleElement.dataset.codeViewerTabMark = ''
   document.head.appendChild(styleElement)
@@ -80,4 +87,11 @@ export function temporaryTabId() {
 export function clearTemporaryTab() {
   markedId = null
   render()
+}
+
+/** Remove the style and forget the marker (plugin disposal / hot reload). */
+export function disposeTabMarks() {
+  styleElement?.remove()
+  styleElement = null
+  markedId = null
 }
