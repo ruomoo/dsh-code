@@ -34,8 +34,8 @@
 | `.lua` | ✅ | ✅ legacy lua | ✅ lua | ❌ | P1 已实施 |
 | `.vue` `.svelte` | ✅ | ✅ lang-vue / html 近似（svelte） | ✅ vue（svelte 走 html） | — | P1 已实施 |
 | `*.dockerfile`（如 `app.dockerfile`） | ✅ | ✅ legacy dockerfile | ✅ dockerfile | — | P1 已实施 |
-| `.mk` | ✅ | ❌（无 makefile grammar） | — | — | 按后缀 `mk` 走普通 documentPreviews 路径 |
-| `Dockerfile` `Dockerfile.*` `Makefile` `GNUmakefile` | ✅ | ✅ legacy dockerfile（Dockerfile）；Makefile 纯文本 | ✅ dockerfile | — | **P3 已实施**：`sidebarRightTabs` 扩展类型 + `PlainFileView`，见 2.C |
+| `.mk` `Makefile` `GNUmakefile` | ✅ | ✅ `codemirror-lang-makefile`（社区） | — | — | `.mk` 按后缀；Makefile/GNUmakefile 走无点文件名 pattern |
+| `Dockerfile` `Dockerfile.*` `Makefile` `GNUmakefile` | ✅ | ✅ legacy dockerfile（Dockerfile） / `codemirror-lang-makefile` | ✅ dockerfile | — | **P3 已实施**：`sidebarRightTabs` 扩展类型 + `PlainFileView`，见 2.C |
 | `.env` `.gitignore` `.gitattributes` `.editorconfig` `.npmrc` `.nvmrc` `.prettierrc` `.eslintrc` `.dockerignore` | ✅ | ✅ `env`→properties；其余纯文本 | ✅ `env`→ini；其余 plaintext | — | 点文件：文件名自带点，按后缀登记（见 2.C） |
 | `.dart` `.scala` `.groovy` `.gradle` `.r` `.jl` `.hs` `.clj` `.erl` `.ml` `.fs` `.vb` `.pl` `.ps1` `.proto` `.diff` `.patch` `.glsl` `.m` `.mm` | ✅ | ✅ legacy-modes | 部分 ✅ | ❌ | 补漏已接入 |
 | `.zig` `.nim` `.ex` `.exs` `.hcl` `.tf` `.tfvars` `.wgsl` `.bat` `.cmd` `.json5` `.mdx` `.astro` | ✅ | ✅ 社区 grammar（zig/nim/elixir/hcl/terraform/wgsl/batch/json5）；mdx→markdown、astro→html 近似 | 部分 ✅ | ❌ | 补漏已接入 |
@@ -96,7 +96,7 @@ protobuf diff/patch glsl shader m/mm(objectiveC/Cpp)`。
 
 `codemirror-lang-zig`、`codemirror-lang-nim`、`codemirror-lang-elixir`、`codemirror-lang-hcl`、
 `codemirror-lang-terraform`、`@iizukak/codemirror-lang-wgsl`、`@exercism/codemirror-lang-batch`、
-`codemirror-json5`；GraphQL 走 `codemirror-graphql/cm6-legacy/mode.esm.js`（包根缺 index.js，走子路径）；
+`codemirror-json5`、`codemirror-lang-makefile`；GraphQL 走 `codemirror-graphql/cm6-legacy/mode.esm.js`（包根缺 index.js，走子路径）；
 `mdx` → markdown 近似，`astro` → html 近似。
 
 样例：`examples/p1/`（yaml/shell/sql）、`examples/p1b/`（其余 P1 语言）、`examples/p1c/`（补漏）。
@@ -115,8 +115,8 @@ protobuf diff/patch glsl shader m/mm(objectiveC/Cpp)`。
    - 同 id body 是 `src/client/plain-file.jsx` 的 `PlainFileView`：`/read` 取文本后交给完整的
      `createCodeView`（每个 renderer 一份）——面包屑、文件树、变更/终端按钮都在；顶部另有一条自绘的
      CodeMirror ⇄ Monaco 切换条（documentPreviews 的渲染器下拉不适用于自定义标签页）。
-   - 样例：`examples/plain/`（Dockerfile / Makefile / build.mk）、`examples/p1c/` 的 Jenkinsfile/Procfile。
-   - 限制：只覆盖以上名字；Makefile 暂无 grammar；`Jenkinsfile` 用 groovy；`Procfile` 纯文本。
+   - 样例：`examples/plain/`（Dockerfile / Makefile / build.mk / syntax.mk）、`examples/p1c/` 的 Jenkinsfile/Procfile。
+   - 限制：只覆盖以上名字；`Jenkinsfile` 用 groovy；`Procfile` 纯文本。
 
 ### D. 语言服务器（语义能力）——未实施
 

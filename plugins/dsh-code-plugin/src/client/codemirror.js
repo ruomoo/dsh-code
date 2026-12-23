@@ -48,6 +48,7 @@ import { terraform } from 'codemirror-lang-terraform'
 import { wgsl } from '@iizukak/codemirror-lang-wgsl'
 import { batch } from '@exercism/codemirror-lang-batch'
 import { json5 } from 'codemirror-json5'
+import { makefile } from 'codemirror-lang-makefile'
 import { graphql } from 'codemirror-graphql/cm6-legacy/mode.esm.js'
 import { csharp, kotlin, dart, scala, shader, objectiveC, objectiveCpp } from '@codemirror/legacy-modes/mode/clike'
 import { properties } from '@codemirror/legacy-modes/mode/properties'
@@ -184,6 +185,9 @@ const LANGUAGES = {
   astro: () => html(),
   graphql: () => StreamLanguage.define(graphql),
   gql: () => StreamLanguage.define(graphql),
+  mk: () => makefile(),
+  makefile: () => makefile(),
+  gnumakefile: () => makefile(),
 }
 
 /** The view theme; colors are host tokens so theme switches need no reload. */

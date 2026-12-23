@@ -6,8 +6,9 @@
 | 文件 | 匹配 | 语法 |
 |---|---|---|
 | `Dockerfile` | `Dockerfile` | legacy dockerfile |
-| `Makefile` | `Makefile` | 纯文本（暂无 makefile grammar） |
-| `build.mk` | `*.mk` | 纯文本 |
+| `Makefile` | `Makefile` | `codemirror-lang-makefile` |
+| `build.mk` | `*.mk` | `codemirror-lang-makefile`（最小样例） |
+| `syntax.mk` | `*.mk` | `codemirror-lang-makefile`（完整语法样例） |
 
 ## 怎么测
 
@@ -21,4 +22,5 @@
 
 - 只覆盖这几个文件名/后缀：`Dockerfile`、`Dockerfile.*`、`Makefile`、`makefile`、`GNUmakefile`、`*.mk`；
 - 没有 LSP 语义（与其它未接 LSP 的格式一样）；
-- Makefile 暂无语法高亮（没有现成 grammar，legacy-modes 里也没有）。
+- makefile grammar 用的是社区包 `codemirror-lang-makefile@0.1.1`；Monaco 没有 makefile 语言 id，切换到 Monaco 时仍是纯文本。
+- `syntax.mk` 覆盖：变量赋值（`:=`/`?=`/`+=`）、`define`、`include`/`-include`、`vpath`、条件语句、函数调用（`wildcard`/`patsubst`/`strip`/`call`/`warning`）、模式规则、order-only 依赖、自动变量（`$@`/`$<`/`$^`/`$(@D)`）、target-specific 变量、`::` 规则、`-`/`+` recipe 前缀。
