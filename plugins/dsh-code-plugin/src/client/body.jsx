@@ -71,6 +71,7 @@ export function createCodeView(createEngine, ctx, rendererLabels = []) {
       })
     }
     const host = useRef(null)
+    const mdRef = useRef(null)
     const engine = useRef(null)
     const timer = useRef(0)
     const crumbsRoot = useRef(null)
@@ -408,6 +409,17 @@ export function createCodeView(createEngine, ctx, rendererLabels = []) {
 
     useEffect(() => { engine.current?.setWrap(wrap) }, [wrap])
 
+    // The rendered Markdown preview is its own scroll container (CodeMirror is
+    // display:none behind it). Tell the host's document body which element is
+    // the live scrollport, otherwise it records the hidden CodeMirror's top and
+    // tab switches restore the preview to 0.
+    useEffect(() => {
+      if (!isMarkdown) return undefined
+      const element = mdSource ? engine.current?.scrollElement : mdRef.current
+      if (element !== undefined && element !== null) scrollportRef(element)
+      return undefined
+    }, [isMarkdown, mdSource, engineReady])
+
     // Changed lines against HEAD, refreshed whenever the file (re)loads.
     useEffect(() => {
       const handle = engine.current
@@ -485,6 +497,7 @@ export function createCodeView(createEngine, ctx, rendererLabels = []) {
           {isMarkdown && !mdSource
             ? (
               <div
+                ref={mdRef}
                 className="cv-md markdown-body"
                 onMouseUp={(event) => {
                   const text = window.getSelection()?.toString() ?? ''
