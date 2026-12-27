@@ -9,17 +9,13 @@
  */
 import { chromium } from 'playwright'
 import { createServer } from 'node:http'
-import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
-import { dirname, extname, join } from 'node:path'
+import { dirname, join } from 'node:path'
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
-const monacoRoot = join(root, 'node_modules/monaco-editor/min/vs')
-const MONACO_PREFIX = '/plugin/code-viewer/monaco/vs/'
-const TYPES = { '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.ttf': 'font/ttf', '.svg': 'image/svg+xml' }
 
-// The page origin also serves the Monaco AMD build, mirroring the host route.
-const server = createServer(async (req, res) => {
+// The page origin serves only the harness frame; the bundles come from addScriptTag.
+const server = createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost')
   if (url.pathname === '/favicon.ico') { res.statusCode = 204; res.end(); return }
   if (url.pathname === '/') {
@@ -35,13 +31,8 @@ const server = createServer(async (req, res) => {
       + '</div></body></html>')
     return
   }
-  if (!url.pathname.startsWith(MONACO_PREFIX)) { res.statusCode = 404; res.end(); return }
-  const file = join(monacoRoot, decodeURIComponent(url.pathname.slice(MONACO_PREFIX.length)))
-  try {
-    const body = await readFile(file)
-    res.setHeader('content-type', TYPES[extname(file)] ?? 'application/octet-stream')
-    res.end(body)
-  } catch { res.statusCode = 404; res.end() }
+  res.statusCode = 404
+  res.end()
 })
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
 const origin = `http://127.0.0.1:${server.address().port}`
@@ -120,6 +111,10 @@ const report = await page.evaluate(async (text) => {
       register: (definition) => { captured.tabTypes.push(definition); return () => {} },
     },
     remote: {
+      desktopFiles: {
+        canOpen: async () => ({ ok: true, value: true }),
+        open: async (request) => { desktopCalls.push(request); return { ok: true } },
+      },
       workspaceFiles: {
         // The host refuses an empty path, so callers address the root as '.'.
         list: async (sessionId, path) => ({
@@ -140,8 +135,8 @@ const report = await page.evaluate(async (text) => {
   module.apply(ctx)
 
   const docSlots = captured.slots.filter(slot => slot.options?.name === 'sidebar.right.tab.document')
-  check('two renderers registered', captured.definitions.length === 2 && docSlots.length === 2, JSON.stringify(captured.definitions.map(d => d.id)))
-  check('renderer titles', JSON.stringify(captured.definitions.map(d => d.title?.())) === JSON.stringify(['CodeMirror', 'Monaco']), JSON.stringify(captured.definitions.map(d => d.title?.())))
+  check('only CodeMirror is registered', captured.definitions.length === 1 && docSlots.length === 1 && captured.definitions[0]?.id === 'dsh-code-plugin/code', JSON.stringify(captured.definitions.map(d => d.id)))
+  check('renderer title', JSON.stringify(captured.definitions.map(d => d.title?.())) === JSON.stringify(['CodeMirror']), JSON.stringify(captured.definitions.map(d => d.title?.())))
   const definition = captured.definitions[0]
   check('definition registered', definition !== undefined)
   check('extension tier', definition?.priority === 'extension', definition?.priority)
@@ -162,6 +157,8 @@ const report = await page.evaluate(async (text) => {
   window.__terminalOpens = terminalOpens
   const requests = []
   window.__requests = requests
+  const desktopCalls = []
+  window.__desktopCalls = desktopCalls
   window.fetch = async (url) => {
     const text = String(url)
     requests.push(text)
@@ -234,10 +231,11 @@ const report = await page.evaluate(async (text) => {
   check('editor keeps native selection enabled', container.querySelector('.cm-content')?.getAttribute('contenteditable') === 'true', container.querySelector('.cm-content')?.getAttribute('contenteditable') ?? 'none')
   check('line numbers rendered', container.querySelectorAll('.cm-lineNumbers .cm-gutterElement').length > 1)
 
-  // Breadcrumb: path segments render, and "…" opens the symbol menu.
+  // Breadcrumb: path segments render, and the filename opens the symbol menu.
   const segments = [...document.querySelectorAll('.cv-crumbs .cv-seg')].map(node => node.textContent)
   check('breadcrumb shows the path', segments.join('/') === 'plugins/src/app.ts', segments.join('/'))
   check('breadcrumb lives in the preview header', document.querySelector('#hdr .cv-crumbs-host .cv-crumbs') !== null)
+  check('breadcrumb filename is the only outline trigger', document.querySelector('.cv-dots') === null)
   check('framework path row is replaced', document.querySelector('#hdr [data-textpreview-path]').style.display === 'none')
   check('body adds no second row', container.querySelector('.cv-bar') === null)
   document.querySelector('.cv-terminal-btn')?.click()
@@ -252,7 +250,7 @@ const report = await page.evaluate(async (text) => {
     termHost !== null && viewer !== null && mdHost !== null
       && viewer.nextElementSibling === mdHost && mdHost.nextElementSibling === termHost,
     termHost === null ? 'missing' : [...header.children].map(node => node.className || node.id).join(' | '))
-  document.querySelector('.cv-dots')?.click()
+  document.querySelector('.cv-crumbs .cv-seg-file')?.click()
   await wait(150)
   const symbols = [...container.querySelectorAll('.cv-menu .cv-menu-item')].map(node => node.textContent)
   check('symbol menu lists declared symbols', symbols.some(label => label.includes('foo')), `${symbols.length} symbols; first: ${symbols.slice(0, 4).join(' | ')}${symbols.length > 4 ? ' …' : ''}`)
@@ -408,27 +406,6 @@ const report = await page.evaluate(async (text) => {
   check('string line params still scroll', stringSelected.scroll > 0 || stringScroll > 0, JSON.stringify(stringSelected))
   check('string line params select the target', /v149/.test(stringSelected.active) || stringSelected.painted > 0, JSON.stringify(stringSelected))
 
-  // Monaco: the second renderer, loaded on demand from the served AMD build.
-  const monacoSlot = docSlots[1]
-  check('monaco slot key matches its definition', monacoSlot?.options?.key === captured.definitions[1]?.id, monacoSlot?.options?.key)
-  window.define = Object.assign(function define() {}, { amd: {} })
-  const monacoHost = document.createElement('div')
-  monacoHost.style.height = '420px'
-  document.body.appendChild(monacoHost)
-  const monacoRoot = window.__TEST__.createRoot(monacoHost)
-  monacoRoot.render(React.createElement(monacoSlot.Component, props(1)))
-  for (let i = 0; i < 60 && monacoHost.querySelector('.monaco-editor') === null; i += 1) await wait(500)
-  check('monaco editor mounted', monacoHost.querySelector('.monaco-editor') !== null, String(monacoHost.querySelectorAll('.monaco-editor').length))
-  check('monaco shows the document text', (monacoHost.textContent ?? '').includes('foo'), (monacoHost.textContent ?? '').slice(0, 60))
-  monacoHost.scrollIntoView({ block: 'center' })
-  await wait(600)
-  const monacoEditor = monacoHost.querySelector('.monaco-editor')
-  const box = monacoEditor?.getBoundingClientRect()
-  const containerBox = monacoHost.getBoundingClientRect()
-  check('monaco has layout', (box?.width ?? 0) > 200 && (box?.height ?? 0) > 100,
-    `editor=${Math.round(box?.width ?? 0)}x${Math.round(box?.height ?? 0)} container=${Math.round(containerBox.width)}x${Math.round(containerBox.height)}`)
-  check('monaco css applied', (document.querySelectorAll('style').length > 0) && getComputedStyle(monacoEditor ?? document.body).position !== '', String(document.styleSheets.length))
-
   // Directory breadcrumb: a folder segment lists the workspace directory and
   // pre-expands the clicked segment so its children are visible immediately.
   const dirSegment = [...document.querySelectorAll('.cv-crumbs .cv-seg')].find(node => node.textContent === 'src')
@@ -469,7 +446,7 @@ const report = await page.evaluate(async (text) => {
   await wait(100)
 
   // Symbol jump last: it scrolls the editor, so earlier DOM lookups stay valid.
-  document.querySelector('.cv-dots')?.click()
+  document.querySelector('.cv-crumbs .cv-seg-file')?.click()
   await wait(150)
   const jumpItem = [...container.querySelectorAll('.cv-menu .cv-menu-item')].find(node => node.textContent.includes('v150'))
   jumpItem?.click()
@@ -483,10 +460,81 @@ const report = await page.evaluate(async (text) => {
   check('symbol click highlights the target word', container.querySelectorAll('.cm-selectionBackground').length > 0, String(container.querySelectorAll('.cm-selectionBackground').length))
   check('symbol click brings the line near the top', lineTop - scrollerTop < 40, String(Math.round(lineTop - scrollerTop)))
 
+  // Filename-pattern tabs use sidebarRightTabs, not the host document-preview
+  // frame. PlainFileView must draw the controls that frame normally provides:
+  // wrap, reload, native-style open-in-app, and the files-navigator toggle.
+  const plainSlot = captured.slots.find(slot => slot.options?.key === 'dsh-code-plugin/plain-file')
+  check('plain-file slot registered', plainSlot !== undefined)
+  if (plainSlot !== undefined) {
+    desktopCalls.length = 0
+    let readCalls = 0
+    const plainFetch = window.fetch
+    window.fetch = async (url) => {
+      if (String(url).includes('/plugin/code-viewer/read')) {
+        readCalls += 1
+        return { ok: true, json: async () => ({ text: '# Dockerfile sample\nRUN echo hi\n', absolutePath: '/w/Dockerfile' }) }
+      }
+      return plainFetch(url)
+    }
+    const plainHost = document.createElement('div')
+    plainHost.style.height = '320px'
+    document.body.appendChild(plainHost)
+    const plainRoot = window.__TEST__.createRoot(plainHost)
+    const plainInfo = { tab: { navigation: { address: 'dsh-resource://file/session/s1/Dockerfile', params: {}, revision: 0 }, actions: {} } }
+    plainRoot.render(React.createElement(plainSlot.Component, {
+      sessionId: 's1',
+      t: key => key,
+      useTabInfo: () => plainInfo,
+      renderFactorySlot: name => name === 'sidebar.files.navigator.toggle'
+        ? React.createElement('span', { 'data-test-nav-toggle': '' }) : null,
+      inputActions: {},
+    }))
+    for (let i = 0; i < 80 && plainHost.querySelector('.cm-editor') === null; i += 1) await wait(50)
+    for (let i = 0; i < 40 && plainHost.querySelector('.cv-plain-tool[aria-label="openInApp"]') === null; i += 1) await wait(50)
+    check('plain-file view renders in a sidebarRightTabs tab', plainHost.querySelector('.cm-editor') !== null, (plainHost.textContent ?? '').slice(0, 80))
+    const plainWrap = plainHost.querySelector('.cv-plain-tool[aria-pressed]')
+    check('plain-file header has word-wrap toggle', plainWrap !== null, String(plainHost.querySelectorAll('.cv-plain-tool').length))
+    check('plain-file header has reload control', plainHost.querySelector('.cv-plain-tool[data-textpreview-tool="reload"]') !== null)
+    check('plain-file header has navigator toggle', plainHost.querySelector('[data-test-nav-toggle]') !== null)
+    const openBtn = plainHost.querySelector('.cv-plain-tool[aria-label="openInApp"]')
+    check('plain-file header has native-style open-in-app control', openBtn !== null)
+    const viewerBtn = plainHost.querySelector('.cv-viewer-tool')
+    check('plain-file header has the viewer selector', viewerBtn !== null, (plainHost.querySelector('.cv-bar')?.textContent ?? '').slice(0, 160))
+    viewerBtn?.click()
+    await wait(100)
+    const viewerItems = [...plainHost.querySelectorAll('.cv-menu .cv-menu-item')].map(node => node.textContent.trim())
+    check('plain-file viewer selector lists CodeMirror / code / text',
+      ['CodeMirror', '代码', '纯文本'].every(label => viewerItems.some(item => item.includes(label))),
+      viewerItems.join(' | '))
+    ;[...plainHost.querySelectorAll('.cv-menu .cv-menu-item')].find(node => node.textContent.includes('纯文本'))?.click()
+    await wait(200)
+    check('plain-file viewer switches to the plain-text body', plainHost.querySelector('.cv-alt pre') !== null,
+      String(plainHost.querySelector('.cv-alt')?.textContent?.slice(0, 60) ?? 'missing'))
+    plainHost.querySelector('.cv-viewer-tool')?.click()
+    await wait(100)
+    ;[...plainHost.querySelectorAll('.cv-menu .cv-menu-item')].find(node => node.textContent.includes('CodeMirror'))?.click()
+    await wait(200)
+    check('plain-file viewer switches back to CodeMirror', plainHost.querySelector('.cv-alt') === null
+      && plainHost.querySelector('.cv-editor')?.style.display !== 'none',
+      String(plainHost.querySelector('.cv-editor')?.style.display ?? 'unset'))
+    plainWrap?.click()
+    await wait(50)
+    check('plain-file wrap toggle updates', plainWrap?.getAttribute('aria-pressed') === 'false')
+    const beforeReload = readCalls
+    plainHost.querySelector('.cv-plain-tool[data-textpreview-tool="reload"]')?.click()
+    await wait(250)
+    check('plain-file reload re-reads the file', readCalls === beforeReload + 1, `${beforeReload}->${readCalls}`)
+    plainHost.querySelector('.cv-plain-tool[aria-label="openInApp"]')?.click()
+    await wait(50)
+    check('plain-file open-in-app uses the read path', desktopCalls.length === 1 && desktopCalls[0]?.path === '/w/Dockerfile', JSON.stringify(desktopCalls))
+    plainRoot.unmount()
+    plainHost.remove()
+    window.fetch = plainFetch
+  }
+
   return {
     checks,
     errors: window.__errors ?? [],
-    monacoBox: monacoHost.querySelector('.monaco-editor')?.getBoundingClientRect().toJSON() ?? null,
     callLineBox,
     openedBefore: window.__opened?.length ?? 0,
   }
@@ -665,18 +713,6 @@ if (afterTip !== null) {
   })
 }
 console.log('AFTER TIP', JSON.stringify(afterTip))
-
-const monacoClick = report.monacoBox === null ? null : await (async () => {
-  await page.keyboard.down('Meta')
-  await page.mouse.click(report.monacoBox.x + 80, report.monacoBox.y + 26)
-  await page.keyboard.up('Meta')
-  await page.waitForTimeout(1500)
-  return page.evaluate(() => ({
-    opened: window.__opened?.length ?? 0,
-    definitionRequests: (window.__requests ?? []).filter(url => String(url).includes('operation=goToDefinition')).length,
-  }))
-})()
-console.log('MONACO CMD+CLICK', JSON.stringify(monacoClick))
 await page.evaluate(() => { document.querySelector('.cm-scroller').scrollTop = 0 })
 await page.waitForTimeout(150)
 await page.evaluate(() => {

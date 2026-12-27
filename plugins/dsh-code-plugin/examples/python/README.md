@@ -13,7 +13,7 @@ In DSH, use this repository as the workspace, then:
 
 **Files → `plugins/dsh-code-plugin/examples/python/app.py`**
 
-Any viewer works (CodeMirror or Monaco); the semantic actions come from the
+The viewer is CodeMirror; the semantic actions come from the
 plugin's host routes, not from the renderer.
 
 ## Checklist

@@ -3,6 +3,7 @@
 - 状态：草案 v2（2026-12-03 选定 A + E：接管代码视图 + CodeMirror 6），待评审
 - 日期：2026-12-03
 - 适用：官方 `DeepSeek Harness` **0.2.2-rc.5**（client 插件形态，Desktop profile）
+- **更新（2026-12-27）**：Monaco 可选渲染器已移除，插件现在只使用 CodeMirror 6；文中 Monaco 相关段落（尤其 §5.4）仅保留为当时的设计记录。
 
 ## 0. 一句话结论
 
@@ -10,7 +11,7 @@
 
 1. **层 0 · 暴露面**：把已装好的 `ctx.lsp` 包成带连接信任判定的 webServer 路由（约 0.5 天）；
 2. **层 1 · A**：在 `documentPreviews` 的 `extension` 档接管代码视图；
-3. **层 2 · E**：该视图的引擎默认 CodeMirror 6，另提供可选的 Monaco（同一份语义能力，两种渲染）。
+3. **层 2 · E**：该视图的引擎为 CodeMirror 6（2026-12-27 起移除了可选的 Monaco 渲染器）。
 
 到"跳定义 + hover + 折叠 + 文件内搜索"约 **5–7 天**。**大纲不在这条链上**：`ctx.lsp` 的 op 是封闭四元组，`documentSymbol` 不可达，要么自建 LSP client（+1–2 天），要么降级为缩进面包屑。
 
@@ -177,7 +178,7 @@ hover(BillingService)                                → class BillingService(da
 - 内置渲染器仍留在查看器下拉里，等于自带回退开关；
 - body 要自己补上 `CodeBlock` 现在承担的东西：行号、复制按钮、换行开关（高亮由 CodeMirror 提供）；tab 头（标题、查看器下拉、open-in-app 按钮）由内置 `text` 类型保留，不需要迁移；
 - 跳转一律 `destination: 'sidebar'`（新 tab，不替换当前），目标已打开时 `revealIfOpened`；
-- 面包屑（对齐 VS Code）：body 顶部按路径分段渲染，**每级目录可点**，点击列出该目录的**同级项**（父目录内容，当前段高亮），点夹子只在弹层内**就地展开/折叠**，点文件直接打开；文件名与末尾的 `…` 打开符号菜单（同 Lezer 大纲）。注意：tab 头部那行绝对路径属于内置预览的固定头部，body 插件改不了，所以交互面包屑放在编辑区顶部；
+- 面包屑（对齐 VS Code）：body 顶部按路径分段渲染，**每级目录可点**，点击列出该目录的**同级项**（父目录内容，当前段高亮），点夹子只在弹层内**就地展开/折叠**，点文件直接打开；点击文件名打开符号菜单（同 Lezer 大纲，已去掉重复的末尾 `…` 按钮）。注意：tab 头部那行绝对路径属于内置预览的固定头部，body 插件改不了，所以交互面包屑放在编辑区顶部；
 - 加载态：请求期间 `cursor: progress`，失败静默 + console 警告（不弹窗打断阅读）。
 
 ### 5.3 层 2：E（CodeMirror 6）
@@ -192,7 +193,9 @@ hover(BillingService)                                → class BillingService(da
 - 主题：容器用 `--dsw-alias-bg-document-preview` / `-label-document-preview` / `border-l1`，语法色用插件自己的 `--cv-*`，按 `body[data-ds-dark-theme]` 切亮暗；
 - 大纲（M3 定案）：走 **Lezer 语法树**而不是 `documentSymbol`——seam 不提供该 op，自建 LSP client 会多一套 server 进程；`syntaxTree(state)` 足够给出顶层符号、方法与嵌套层级，面包屑用同一棵树。
 
-### 5.4 可选渲染器：Monaco
+### 5.4 可选渲染器：Monaco（已移除）
+
+> **2026-12-27 注释：Monaco 已从插件移除，本插件只用 CodeMirror 6。** 已删除 `src/client/monaco.js`、`monaco-editor` 依赖、host 的 `/plugin/code-viewer/monaco/vs/*` 静态路由，以及 harness/accept 中的 Monaco 测试；`documentPreviews` 只注册一个 CodeMirror 定义。以下原设计保留为历史记录。
 
 同一个文件可以选择两种渲染器，都在 `extension` 档、共享同一套语义能力；注册顺序决定默认（CodeMirror 在前）。
 
@@ -214,10 +217,9 @@ plugins/dsh-code-plugin/
   cordis.patch.yml         # insert: code-viewer 行
   index.js                 # 层 0：webServer 路由 + ctx.lsp（health / definition / hover）
   src/client/entry.js      # 注册 __ModuleLoader__ factory，注入 React/ReactDOM
-  src/client/plugin.jsx    # 组装：两个 definition + body 注册、样式/词典生命周期
+  src/client/plugin.jsx    # 组装：CodeMirror definition + body 注册、样式/词典生命周期
   src/client/body.jsx      # 正文：引擎生命周期、请求、chrome 状态
   src/client/codemirror.js # 引擎 a：CodeMirror 6（只读/主题/折叠/搜索/换行）
-  src/client/monaco.js     # 引擎 b：Monaco 按需加载（AMD/worker/主题）
   src/client/requests.js   # 路由、地址、目录列举（唯一 wire 词表）
   src/client/chrome.jsx    # 面包屑、菜单、hover 浮层、引用面板（纯展示）
   src/client/context.js    # 宿主 React 绑定
@@ -304,7 +306,7 @@ M3 的大纲**不能靠扩 `ctx.lsp`**：seam 的四个 op 是封闭联合，没
 - **hover 呈现**：自绘 fixed 浮层（未用 CM `hoverTooltip`），颜色直接吃宿主 token，位置按鼠标坐标。
 - **大纲路径**：Lezer 语法树，不新起 LSP client；只覆盖有 grammar 的语言。
 - **跳行归属**：`sourceLines: false`，body 自己按 `tab.navigation.params.line` 滚动；目标行未加载时先触底触发分页。
-- **渲染器**：注册 CodeMirror 与 Monaco 两个 definition（同后缀、`extension` 档），下拉里可选；Monaco 的 AMD 构建由 host 路由按需提供，不入主 bundle。
+- **渲染器**：只注册 CodeMirror 一个 definition（同后缀、`extension` 档）；Monaco 已在 2026-12-27 移除。
 - **workspace 解析**：Session 是权威，不是 Agent——空闲会话 `agents.get()` 为空，必须走 `sessions.get()` / `sessionQuery.filterSessions()` 拿 `header.cwd`。
 - **面包屑归属**：内置预览的 tab 头部路径是只读的固定行，插件只能在 body 内自绘交互面包屑；目录列举复用 `remote.workspaceFiles.list`，符号菜单复用 Lezer 大纲。面包屑被注入到预览头部占位：隐藏框架路径行，在它的位置挂一个独立 React root，从而保持“一行路径 + 正文”的布局。
 - **面包屑交互**：点路径段列出父目录的同级项并高亮当前段；弹层内点文件夹就地展开/折叠（不替换弹层）；点文件打开。
@@ -312,8 +314,6 @@ M3 的大纲**不能靠扩 `ctx.lsp`**：seam 的四个 op 是封闭联合，没
 - **符号跳转**：大纲带 `line` + 符号名 `column`；点击把光标放到符号名、目标行贴顶（`y:'start'` / `getTopForLineNumber`），不整行选中。
 - **Cmd 悬停**：按住 Cmd/Ctrl 时给指针下的标识符加下划线（`--dsw-alias-link` 色）并显示手型光标；松开即清除，且期间不弹 hover。
 - **hover 外观**：对齐 VS Code hover widget——直角、无阴影、4px/8px 内边距、最大 640px×50vh；围栏代码块等宽无底色、`---` 渲染为分隔线。
-- **Monaco 加载隔离**：页面若已有 AMD `define`，Monaco loader 会拒绝初始化并白屏；加载前暂存并移除 `window.define`/`require`，`editor.main` 就绪后还原。
-- **Monaco 布局**：容器必须固定 `width/height:100%`（flex 下 auto 宽度会塌成 5px），并在挂载后补一次 `layout()`。
 
 ## 10. 附录：复现命令
 

@@ -48,3 +48,46 @@ export function whenRemote(resume) {
     if (index >= 0) waiting.splice(index, 1)
   }
 }
+
+/** @type {object | null} the desktop-files Remote once its own injection resolves. */
+let desktopFiles = null
+/** @type {Array<() => void>} callbacks waiting for the desktop-files Remote. */
+const desktopWaiting = []
+
+/**
+ * Record the desktop-files namespace from a scoped remote.
+ * `remote.desktopFiles` is access-gated by Cordis; it cannot be read from the
+ * workspace-files scope without injecting it explicitly (that throws).
+ * @param {object} files - the scoped `remote.desktopFiles` face.
+ */
+export function provideDesktopFiles(files) {
+  desktopFiles = files
+  for (const resume of desktopWaiting.splice(0)) resume()
+}
+
+/** Drop the desktop-files handle when the acquiring scope disposes. */
+export function releaseDesktopFiles() {
+  desktopFiles = null
+}
+
+/** @returns {object | null} the desktop-files Remote, when already acquired. */
+export function desktopFilesRemote() {
+  return desktopFiles
+}
+
+/**
+ * Run now or as soon as the desktop-files Remote exists.
+ * @param {() => void} resume - work that needs the Remote.
+ * @returns {() => void} cancels a pending wait.
+ */
+export function whenDesktopFiles(resume) {
+  if (desktopFiles !== null) {
+    resume()
+    return () => {}
+  }
+  desktopWaiting.push(resume)
+  return () => {
+    const index = desktopWaiting.indexOf(resume)
+    if (index >= 0) desktopWaiting.splice(index, 1)
+  }
+}

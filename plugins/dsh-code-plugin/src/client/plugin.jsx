@@ -1,13 +1,12 @@
 /**
  * Client plugin assembly.
  *
- * Responsibilities kept here: install the host React bindings, register the two
- * preview renderers (CodeMirror, Monaco) and their bodies, and own the plugin
- * lifetime (locales, styles). Everything else lives in a focused module:
+ * Responsibilities kept here: install the host React bindings, register the
+ * CodeMirror preview renderer and its body, and own the plugin lifetime
+ * (locales, styles). Everything else lives in a focused module:
  *
  * - `body.jsx`      document body, renderer lifecycle, chrome state
  * - `editor.js`     CodeMirror engine
- * - `monaco.js`     Monaco engine
  * - `outline.js`    Lezer symbol outline and breadcrumb data
  * - `requests.js`   host routes, addresses, workspace listing
  * - `crumbs.jsx`    breadcrumb row
@@ -21,7 +20,6 @@
 import { installReact } from './context.js'
 import { createEditor } from './codemirror.js'
 import { breadcrumbOf, outlineOf } from './outline.js'
-import { createMonacoEngine } from './monaco.js'
 import { createCodeView } from './body.jsx'
 import { ChangesPanel } from './files/changes-panel.jsx'
 import { PlainFileView } from './plain-file.jsx'
@@ -46,8 +44,9 @@ body, .dsh-code-viewer, .cv-files, .cv-changes {
 .dsh-code-viewer { display: flex; flex: 1 1 auto; flex-direction: column; width: 100%; height: 100%;
   min-width: 0; min-height: 0; overflow: hidden;
   background: var(--dsw-alias-bg-document-preview); color: var(--dsw-alias-label-document-preview); }
-.dsh-code-viewer .cv-bar { display: flex; align-items: center; gap: 8px; padding: 4px 10px;
-  border-bottom: 1px solid var(--dsw-alias-border-l1); font-size: var(--cv-font-meta); min-height: 28px; }
+.dsh-code-viewer .cv-bar { display: flex; align-items: center; gap: 4px; box-sizing: border-box;
+  height: 38px; padding: 0 6px 0 16px; border-bottom: .5px solid var(--dsw-alias-border-l3);
+  font-size: var(--cv-font-meta); flex: none; }
 .dsh-code-viewer .cv-crumbs { display: flex; align-items: center; gap: 1px; flex: 1;
   overflow-x: auto; white-space: nowrap; scrollbar-width: none; }
 .dsh-code-viewer .cv-crumbs::-webkit-scrollbar { display: none; }
@@ -56,9 +55,6 @@ body, .dsh-code-viewer, .cv-files, .cv-changes {
 .dsh-code-viewer .cv-seg:hover { background: var(--dsw-alias-bg-layer-2); }
 .dsh-code-viewer .cv-seg-file { color: var(--dsw-alias-label-primary); }
 .dsh-code-viewer .cv-sep { color: var(--dsw-alias-label-tertiary); font-style: normal; font-size: var(--cv-font-meta); }
-.dsh-code-viewer .cv-dots { background: transparent; border: 0; cursor: pointer; border-radius: 4px;
-  color: var(--dsw-alias-label-tertiary); font-size: var(--cv-font-meta); padding: 1px 6px; }
-.dsh-code-viewer .cv-dots:hover { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); }
 /* The breadcrumb can live in the preview header, outside .dsh-code-viewer, so
    this block is not scoped to the body: it fills the header row's left side. */
 .cv-crumbs-host { display: flex; align-items: center; flex: 1 1 auto; min-width: 0; height: 100%; overflow: hidden; }
@@ -70,9 +66,6 @@ body, .dsh-code-viewer, .cv-files, .cv-changes {
 .cv-crumbs-host .cv-seg:hover { background: var(--dsw-alias-bg-layer-2); }
 .cv-crumbs-host .cv-seg-file { color: var(--dsw-alias-label-primary); }
 .cv-crumbs-host .cv-sep { color: var(--dsw-alias-label-tertiary); font-style: normal; font-size: var(--cv-font-meta); }
-.cv-crumbs-host .cv-dots { background: transparent; border: 0; cursor: pointer; border-radius: 4px;
-  color: var(--dsw-alias-label-tertiary); font-size: var(--cv-font-meta); padding: 1px 6px; }
-.cv-crumbs-host .cv-dots:hover { background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); }
 .dsh-code-viewer .cv-backdrop { position: fixed; inset: 0; z-index: 1000; }
 .dsh-code-viewer .cv-backdrop { position: fixed; inset: 0; z-index: 1000; }
 /* The popup follows the IDE convention: a solid widget surface (never a
@@ -286,6 +279,15 @@ body:not([data-ds-dark-theme]) .dsh-code-viewer .cv-editor {
   color: var(--dsw-alias-label-tertiary); font-size: var(--cv-font-meta);
   overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .cv-plain > .dsh-code-viewer { flex: 1 1 auto; min-height: 0; }
+.dsh-code-viewer .cv-alt { display: flex; flex: 1 1 auto; min-width: 0; min-height: 0; overflow: hidden; }
+.dsh-code-viewer .cv-alt-scroll { flex: 1 1 auto; min-width: 0; min-height: 0; overflow: auto; }
+.dsh-code-viewer .cv-alt-scroll pre { margin: 0; padding: 16px; font-family: var(--dsh-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: var(--cv-font-code); line-height: 1.55; white-space: pre; }
+.dsh-code-viewer .cv-viewer-tool { width: auto; max-width: 160px; padding: 0 6px; font-size: 12px; line-height: 1;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none; }
+.dsh-code-viewer .cv-viewer-tool:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.dsh-code-viewer .cv-external-actions { flex: none; margin-inline: 6px; display: flex; }
+.dsh-code-viewer .cv-viewer-group { display: inline-flex; flex: none; align-items: center; gap: 0; }
 .cv-plain-switch { display: flex; flex: 0 0 auto; gap: 4px; padding: 4px 10px;
   border-bottom: 1px solid var(--dsw-alias-border-l1); }
 .cv-plain-view { border: 0; border-radius: var(--dsw-radius-sm); background: transparent; cursor: pointer;
@@ -542,6 +544,8 @@ const en = {
   searchFiles: 'Search files',
   reload: 'Reload',
   reloadHint: 'Refresh (⌘⌥R)',
+  wrap: 'Word wrap',
+  openInApp: 'Open in app',
   showHidden: 'Show hidden files',
   changes: 'Changes',
   changesGuide: 'Review the workspace changes before committing',
@@ -614,6 +618,8 @@ const zh = {
   searchFiles: '搜索文件',
   reload: '刷新',
   reloadHint: '刷新（⌘⌥R）',
+  wrap: '自动换行',
+  openInApp: '在应用中打开',
   showHidden: '显示隐藏文件',
   changes: '变更',
   changesGuide: '查看工作区未提交的变更',
@@ -681,9 +687,10 @@ const CHANGES_KIND = 'code-changes'
 const PLAIN_ID = 'dsh-code-plugin/plain-file'
 const PLAIN_KIND = 'code-plain-file'
 
+/** Built-in document renderers (same ids their own plugin registers). */
+const HOST_CODE_BODY_ID = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/code'
+const HOST_TEXT_BODY_ID = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/text'
 
-/** Implementation id of the optional Monaco renderer; also its slot key. */
-const MONACO_ID = 'dsh-code-plugin/monaco'
 
 /** Suffixes these renderers take over; everything else keeps the built-in view. */
 
@@ -701,6 +708,8 @@ const de = {
   searchFiles: 'Dateien suchen',
   reload: 'Neu laden',
   reloadHint: 'Aktualisieren (⌘⌥R)',
+  wrap: 'Zeilenumbruch',
+  openInApp: 'In App öffnen',
   reasonSeparator: ': ',
   staleClient: 'Der Plugin-Client ist veraltet – Seite neu laden (Cmd+Shift+R)',
   noSelection: 'Mindestens eine Datei zum Committen auswählen',
@@ -773,6 +782,8 @@ const es = {
   searchFiles: 'Buscar archivos',
   reload: 'Recargar',
   reloadHint: 'Actualizar (⌘⌥R)',
+  wrap: 'Ajuste de línea',
+  openInApp: 'Abrir en la aplicación',
   reasonSeparator: ': ',
   staleClient: 'El cliente del plugin está desactualizado: recarga la página (Cmd+Shift+R)',
   noSelection: 'Selecciona al menos un archivo para confirmar',
@@ -845,6 +856,8 @@ const fr = {
   searchFiles: 'Rechercher des fichiers',
   reload: 'Recharger',
   reloadHint: 'Actualiser (⌘⌥R)',
+  wrap: 'Retour à la ligne',
+  openInApp: 'Ouvrir dans l’application',
   reasonSeparator: ' : ',
   staleClient: 'Le client du plugin est obsolète — rechargez la page (Cmd+Shift+R)',
   noSelection: 'Sélectionnez au moins un fichier à committer',
@@ -917,6 +930,8 @@ const ja = {
   searchFiles: 'ファイルを検索',
   reload: '再読み込み',
   reloadHint: '更新 (⌘⌥R)',
+  wrap: '折り返し',
+  openInApp: 'アプリで開く',
   reasonSeparator: '：',
   staleClient: 'プラグインのクライアントが古いため、ページを再読み込みしてください（Cmd+Shift+R）',
   noSelection: 'コミットするファイルを1つ以上選択してください',
@@ -989,6 +1004,8 @@ const pt = {
   searchFiles: 'Pesquisar arquivos',
   reload: 'Recarregar',
   reloadHint: 'Atualizar (⌘⌥R)',
+  wrap: 'Quebra de linha',
+  openInApp: 'Abrir no aplicativo',
   reasonSeparator: ': ',
   staleClient: 'O cliente do plugin está desatualizado — recarregue a página (Cmd+Shift+R)',
   noSelection: 'Selecione pelo menos um arquivo para commitar',
@@ -1061,6 +1078,8 @@ const ru = {
   searchFiles: 'Поиск файлов',
   reload: 'Обновить',
   reloadHint: 'Обновить (⌘⌥R)',
+  wrap: 'Перенос строк',
+  openInApp: 'Открыть в приложении',
   reasonSeparator: ': ',
   staleClient: 'Клиент плагина устарел — перезагрузите страницу (Cmd+Shift+R)',
   noSelection: 'Выберите хотя бы один файл для коммита',
@@ -1127,6 +1146,7 @@ const EXTENSIONS = ["ts", "tsx", "js", "jsx", "mjs", "cjs", "py", "java", "md", 
  */
 function cmEngine(options) {
   const handle = createEditor(options)
+  const suffix = options.suffix ?? ''
   return {
     kind: 'cm',
     container: handle.view.dom,
@@ -1137,17 +1157,14 @@ function cmEngine(options) {
     setWrap: handle.setWrap,
     placeCaret: handle.placeCaret,
     scrollToLine: handle.scrollToLine,
-    outline: () => outlineOf(handle.view.state),
+    outline: () => outlineOf(handle.view.state, suffix),
     breadcrumb: offset => breadcrumbOf(handle.view.state, offset),
     destroy: handle.destroy,
   }
 }
 
-/** Selectable renderers, in dropdown order: the first is the default. */
-const RENDERERS = [
-  { id: ID, label: 'CodeMirror', create: cmEngine },
-  { id: MONACO_ID, label: 'Monaco', create: createMonacoEngine },
-]
+/** The only renderer: CodeMirror. */
+const RENDERERS = [{ id: ID, label: 'CodeMirror', create: cmEngine }]
 
 /**
  * Build the plugin definition with the host React values.
@@ -1160,7 +1177,7 @@ export function createPlugin(React, ReactDOM, primitives) {
 
   return {
     // Editors only. Never hard-require `remote` — a remotes timing gap used to
-    // skip this whole apply and wipe CodeMirror/Monaco from the dropdown.
+    // skip this whole apply and wipe CodeMirror from the dropdown.
     inject: ['documentPreviews', 'slots', 'locale', 'sidebarRight', 'sidebarRightTabs'],
     apply(ctx) {
       console.info('[dsh-code-plugin] apply start (bundle v2, commit uses mode+client)')
@@ -1246,11 +1263,39 @@ export function createPlugin(React, ReactDOM, primitives) {
         renderer.create, ctx, RENDERERS.map(item => item.label),
       ))
       const plainLabels = RENDERERS.map(item => item.label)
+
+      // The filename-pattern tab cannot render documentPreview's frame, but it
+      // can reuse the two bodies documentPreviews would offer (built-in "代码"
+      // and "纯文本") and the native open-in-app slot entry. Read them from the
+      // slot ledger/locale so the custom tab's viewer menu behaves like the
+      // document-preview selector instead of adding third-party approximations.
+      const documentBodies = typeof ctx.slots.entries === 'function'
+        ? ctx.slots.entries('sidebar.right.tab.document')
+        : []
+      const documentBody = id => documentBodies.find(entry => entry.options?.key === id)?.component
+      const hostCodeT = ctx.locale.bind('sidebarCodePreview')
+      const hostPreviewT = ctx.locale.bind('sidebarDocumentPreview')
+      const documentActions = typeof ctx.slots.entries === 'function'
+        ? ctx.slots.entries('sidebar.right.tab.document.actions')
+        : []
+      const openInAppEntry = documentActions.find(entry => entry.options?.id === 'open-in-app')
+      const hostCodeBody = documentBody(HOST_CODE_BODY_ID)
+      const hostTextBody = documentBody(HOST_TEXT_BODY_ID)
+      const hostViewers = {
+        openWith: hostPreviewT('openWith'),
+        code: { title: hostCodeBody === undefined ? '代码' : hostCodeT('title'), body: hostCodeBody, t: hostCodeT },
+        text: { title: hostTextBody === undefined ? '纯文本' : hostPreviewT('viewer.text'), body: hostTextBody },
+        openInApp: openInAppEntry === undefined ? null : {
+          component: openInAppEntry.component,
+          inject: openInAppEntry.inject,
+          t: ctx.locale.bind(openInAppEntry.locale ?? 'open-in-app'),
+        },
+      }
       ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
         name: 'sidebar.right.pane.tab',
         key: PLAIN_ID,
         locale: NS,
-      }, props => <PlainFileView {...props} views={plainViews} labels={plainLabels} />)), 'code-viewer: plain-file body')
+      }, props => <PlainFileView {...props} views={plainViews} labels={plainLabels} hostViewers={hostViewers} />)), 'code-viewer: plain-file body')
 
       // Host `sidebar.files.navigator` is a single-seat factory — a second
       // registerFactory throws. Styles hide that host tree beside our body;

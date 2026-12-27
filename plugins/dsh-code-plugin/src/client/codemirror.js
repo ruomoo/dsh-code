@@ -57,7 +57,7 @@ import { toml } from '@codemirror/legacy-modes/mode/toml'
 import { ruby } from '@codemirror/legacy-modes/mode/ruby'
 import { lua } from '@codemirror/legacy-modes/mode/lua'
 import { swift } from '@codemirror/legacy-modes/mode/swift'
-import { sass } from '@codemirror/legacy-modes/mode/sass'
+import { sass as sassSupport } from '@codemirror/lang-sass'
 import { go } from '@codemirror/lang-go'
 import { rust } from '@codemirror/lang-rust'
 import { cpp } from '@codemirror/lang-cpp'
@@ -111,7 +111,7 @@ const LANGUAGES = {
   html: () => html(),
   htm: () => html(),
   css: () => css(),
-  scss: () => css(),
+  scss: () => sassSupport({ indented: false }),
   // P1: config / shell / query formats.
   yaml: () => yaml(),
   yml: () => yaml(),
@@ -132,7 +132,7 @@ const LANGUAGES = {
   vue: () => vue(),
   less: () => less(),
   svelte: () => html(),
-  sass: () => StreamLanguage.define(sass),
+  sass: () => sassSupport({ indented: true }),
   rb: () => StreamLanguage.define(ruby),
   lua: () => StreamLanguage.define(lua),
   swift: () => StreamLanguage.define(swift),
@@ -592,9 +592,11 @@ export function createEditor({ text, wrap, language, onClick, onHover, onSelecti
       const target = view.state.doc.line(clamped)
       const at = Math.min(target.from + Math.max(0, column - 1), target.to)
       const word = view.state.wordAt(at)
+      // Anchor at the word end and put the head at its start: a forward
+      // selection leaves the caret after the identifier, a backward one before it.
       const selection = word === null
         ? { anchor: at }
-        : { anchor: word.from, head: word.to }
+        : { anchor: word.to, head: word.from }
       view.dispatch({
         effects: EditorView.scrollIntoView(at, { y: 'start', yMargin: 8 }),
         selection,

@@ -107,7 +107,7 @@ await page.evaluate(async (text) => {
     openResource: () => {},
   }))
   await new Promise(resolve => setTimeout(resolve, 1500))
-  document.querySelector('.cv-dots')?.click()
+  document.querySelector('.cv-crumbs .cv-seg-file')?.click()
   await new Promise(resolve => setTimeout(resolve, 300))
 }, source)
 

@@ -22,5 +22,5 @@
 
 - 只覆盖这几个文件名/后缀：`Dockerfile`、`Dockerfile.*`、`Makefile`、`makefile`、`GNUmakefile`、`*.mk`；
 - 没有 LSP 语义（与其它未接 LSP 的格式一样）；
-- makefile grammar 用的是社区包 `codemirror-lang-makefile@0.1.1`；Monaco 没有 makefile 语言 id，切换到 Monaco 时仍是纯文本。
+- makefile grammar 用的是社区包 `codemirror-lang-makefile@0.1.1`。
 - `syntax.mk` 覆盖：变量赋值（`:=`/`?=`/`+=`）、`define`、`include`/`-include`、`vpath`、条件语句、函数调用（`wildcard`/`patsubst`/`strip`/`call`/`warning`）、模式规则、order-only 依赖、自动变量（`$@`/`$<`/`$^`/`$(@D)`）、target-specific 变量、`::` 规则、`-`/`+` recipe 前缀。

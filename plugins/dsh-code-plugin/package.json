@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Code navigation and workspace files tree for DSH: CodeMirror/Monaco previews, git status, preview/permanent opens",
+  "description": "Code navigation and workspace files tree for DSH: CodeMirror previews, git status, preview/permanent opens",
   "exports": {
     ".": "./index.js",
     "./client": "./dist/client.js"
@@ -15,7 +15,7 @@
   ],
   "scripts": {
     "build": "node scripts/build.mjs",
-    "test": "node test/build-harness.mjs && node test/harness.mjs",
+    "test": "node test/build-harness.mjs && node test/harness.mjs && node test/outline.mjs",
     "enable-lsp": "node scripts/enable-lsp.mjs"
   },
   "dsh": {
@@ -46,6 +46,7 @@
     "@codemirror/lang-php": "^6.0.2",
     "@codemirror/lang-python": "^6.2.1",
     "@codemirror/lang-rust": "^6.0.2",
+    "@codemirror/lang-sass": "^6.0.2",
     "@codemirror/lang-sql": "^6.10.0",
     "@codemirror/lang-vue": "^0.1.3",
     "@codemirror/lang-xml": "^6.1.0",
@@ -74,7 +75,6 @@
   "dependencies": {
     "github-markdown-css": "^5.9.0",
     "marked": "^15.0.12",
-    "monaco-editor": "^0.58.0",
     "pyright": "^1.1.414",
     "typescript": "^5.9.3",
     "typescript-language-server": "^5.3.0"

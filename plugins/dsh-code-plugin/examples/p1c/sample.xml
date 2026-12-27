@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project name="demo">
+  <target name="build">
+    <compile source="src" />
+  </target>
+  <target name="clean" />
+</project>

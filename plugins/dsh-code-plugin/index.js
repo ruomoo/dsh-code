@@ -24,7 +24,7 @@ import { execFile } from 'node:child_process'
 import { tmpdir, userInfo } from 'node:os'
 import { readFile, rm, stat } from 'node:fs/promises'
 import { promisify } from 'node:util'
-import { dirname, extname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const execFileAsync = promisify(execFile)
@@ -829,24 +829,6 @@ async function commitOf(ctx, params, signal) {
   }
 }
 
-/** Static root of the optional Monaco renderer (its AMD build). */
-const MONACO_ROUTE = `${PREFIX}/monaco/vs`
-const MONACO_PREFIX = `${MONACO_ROUTE}/`
-const MONACO_ROOT = join(fileURLToPath(new URL('.', import.meta.url)), 'node_modules/monaco-editor/min/vs')
-
-/** Content types the Monaco build ships; anything else is served as bytes. */
-const CONTENT_TYPES = {
-  '.js': 'text/javascript; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.map': 'application/json; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.ttf': 'font/ttf',
-  '.woff': 'font/woff',
-  '.woff2': 'font/woff2',
-}
-
 /** The composition's connection service, typed locally: its package is browser-side. */
 function connectionOf(ctx) {
   return Reflect.get(ctx, 'connection')
@@ -1132,7 +1114,7 @@ export function apply(ctx) {
         operations: [...NAVIGATION_OPERATIONS],
         hover: true,
         lsp: lspService !== null,
-        renderers: ['CodeMirror', 'Monaco'],
+        renderers: ['CodeMirror'],
       })
     },
   }), `code-viewer: GET ${PREFIX}/health`)
@@ -1152,55 +1134,4 @@ export function apply(ctx) {
   queryRoute('checkout', (params, signal) => checkoutOf(ctx, params, signal))
   queryRoute('commit', (params, signal) => commitOf(ctx, params, signal))
 
-  // Optional Monaco renderer: serve its AMD build from the plugin's own install.
-  // The client loads it lazily, so the main bundle stays small and pages that
-  // never select Monaco never pay for it.
-  ctx.effect(() => ctx.webServer.register({
-    kind: 'prefix',
-    path: MONACO_ROUTE,
-    handler: async (req, res) => {
-      if (rejected(req, res)) return
-      if (req.method !== 'GET' && req.method !== 'HEAD') {
-        res.statusCode = 405
-        res.setHeader('allow', 'GET, HEAD')
-        res.end()
-        return
-      }
-      let decoded
-      try {
-        decoded = decodeURIComponent(new URL(String(req.url), 'http://localhost').pathname.slice(MONACO_PREFIX.length))
-      } catch {
-        res.statusCode = 404
-        res.end()
-        return
-      }
-      const target = normalize(join(MONACO_ROOT, decoded))
-      if (target !== MONACO_ROOT && !target.startsWith(MONACO_ROOT + sep)) {
-        res.statusCode = 404
-        res.end()
-        return
-      }
-      let info
-      try {
-        info = await stat(target)
-      } catch {
-        res.statusCode = 404
-        res.end()
-        return
-      }
-      if (!info.isFile()) {
-        res.statusCode = 404
-        res.end()
-        return
-      }
-      res.setHeader('content-type', CONTENT_TYPES[extname(target).toLowerCase()] ?? 'application/octet-stream')
-      res.setHeader('cache-control', 'public, max-age=31536000, immutable')
-      if (req.method === 'HEAD') {
-        res.setHeader('content-length', String(info.size))
-        res.end()
-        return
-      }
-      res.end(await readFile(target))
-    },
-  }), `code-viewer: GET ${MONACO_PREFIX}*`)
 }

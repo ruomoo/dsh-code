@@ -17,8 +17,7 @@
 
 用仓库当工作区，在文件树里打开 `plugins/dsh-code-plugin/examples/web/<文件>`：
 
-- 默认 CodeMirror：应有语法高亮、括号匹配、代码折叠；
-- 切 Monaco：语言应对应（jsx/mjs/cjs → javascript；html/htm → html；css/scss/less → css/scss/less）；
+- 唯一渲染器 CodeMirror：应有语法高亮、括号匹配、代码折叠；
 - `.jsx` / `.mjs` / `.cjs` 的 Cmd+Click、悬浮、引用走 TS language server（与 `.ts` 同 provider）；
 - `.html` / `.css` 等目前只有语法高亮，**没有 LSP 语义**（p03 图例里 `—` 的含义）。
 

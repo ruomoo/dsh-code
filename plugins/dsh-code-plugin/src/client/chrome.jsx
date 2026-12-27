@@ -8,10 +8,10 @@ import { EYE_OFF_SVG, EYE_SVG } from './files/eye-icons.js'
 /**
  * The breadcrumb row. It renders inside the preview header when the framework
  * exposes one, and inline otherwise, so either host shows a single row.
- * @param {object} props - segments, the raw path fallback, and the two triggers.
+ * @param {object} props - segments, the raw path fallback, the segment click handler, and labels.
  * @returns {object} the breadcrumb row.
  */
-export function Crumbs({ segments, path, onSegment, onSymbols, t }) {
+export function Crumbs({ segments, path, onSegment, t }) {
   return (
     <div className="cv-crumbs">
       {segments.length === 0 && path !== null ? <span className="cv-seg cv-seg-file">{path}</span> : null}
@@ -20,13 +20,12 @@ export function Crumbs({ segments, path, onSegment, onSymbols, t }) {
           {index > 0 ? <i className="cv-sep">›</i> : null}
           <button
             className={`cv-seg${segment.isFile ? ' cv-seg-file' : ''}`}
+            title={segment.isFile ? t('outline') : undefined}
+            aria-haspopup={segment.isFile ? 'menu' : undefined}
             onClick={(event) => onSegment(event, segment)}
           >{segment.label}</button>
         </React.Fragment>
       ))}
-      {segments.length > 0 ? (
-        <button className="cv-dots" title={t('outline')} onClick={onSymbols}>…</button>
-      ) : null}
     </div>
   )
 }
@@ -45,6 +44,24 @@ const KIND_ICONS = {
   field: { glyph: 'f', color: '#75beff' },
   property: { glyph: 'p', color: '#75beff' },
   constant: { glyph: 'c', color: '#75beff' },
+  struct: { glyph: 'S', color: '#4ec9b0' },
+  trait: { glyph: 'T', color: '#4ec9b0' },
+  enumMember: { glyph: 'e', color: '#4ec9b0' },
+  namespace: { glyph: 'N', color: '#ee9d28' },
+  module: { glyph: 'm', color: '#ee9d28' },
+  impl: { glyph: 'I', color: '#4ec9b0' },
+  heading: { glyph: '#', color: '#75beff' },
+  key: { glyph: 'k', color: '#75beff' },
+  selector: { glyph: 's', color: '#ee9d28' },
+  'at-rule': { glyph: '@', color: '#ee9d28' },
+  block: { glyph: 'b', color: '#4ec9b0' },
+  attribute: { glyph: 'a', color: '#75beff' },
+  element: { glyph: '<', color: '#4ec9b0' },
+  label: { glyph: 'L', color: '#ee9d28' },
+  rule: { glyph: 'r', color: '#ee9d28' },
+  table: { glyph: 't', color: '#4ec9b0' },
+  view: { glyph: 'v', color: '#4ec9b0' },
+  index: { glyph: 'i', color: '#4ec9b0' },
   symbol: { glyph: '•', color: '#bdbdbd' },
 }
 

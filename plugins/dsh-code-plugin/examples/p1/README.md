@@ -15,7 +15,6 @@
 在工作区里打开 `plugins/dsh-code-plugin/examples/p1/<文件>`：
 
 - CodeMirror：语法高亮 + 折叠（YAML 的折叠依赖语法包）；
-- Monaco：语言分别为 yaml / shell / sql；
 - 语义（Cmd+Click/悬浮）目前**没有**接对应语言服务器（p03 §2.D）。
 
 ## 已知限制

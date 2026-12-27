@@ -21,7 +21,6 @@
 | `Program.cs` | `.cs` | legacy-modes clike csharp |
 | `Main.kt` | `.kt` | legacy-modes clike kotlin |
 
-Monaco 侧一一对应（go / rust / cpp / php / vue / html / scss / ruby / lua / swift / toml / ini / dockerfile / csharp / kotlin）。
 
 ## 已知限制
 

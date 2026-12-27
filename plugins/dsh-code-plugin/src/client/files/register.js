@@ -6,7 +6,7 @@
  * document body instead, hide the host tree beside that body, and keep the host
  * header toggle — the tree follows its `aria-expanded` state.
  */
-import { provideRemote, releaseRemote } from './remote.js'
+import { provideDesktopFiles, provideRemote, releaseDesktopFiles, releaseRemote } from './remote.js'
 import { toggleTabPreviewMode } from './open.js'
 export const FILES_ID = 'dsh-code-plugin/files'
 export const FILES_KIND = 'files'
@@ -107,6 +107,12 @@ export function registerFiles(ctx) {
     ctx.inject(['remote', 'remote.workspaceFiles'], (scoped) => {
       provideRemote(scoped.remote)
       scoped.effect(() => () => releaseRemote(), 'code-viewer: files remote')
+    })
+    // `remote.desktopFiles` is access-gated separately: reading it from the
+    // workspace-files scope above throws "without inject".
+    ctx.inject(['remote', 'remote.desktopFiles'], (scoped) => {
+      provideDesktopFiles(scoped.remote.desktopFiles)
+      scoped.effect(() => () => releaseDesktopFiles(), 'code-viewer: desktop-files remote')
     })
   }
 

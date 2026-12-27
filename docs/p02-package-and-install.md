@@ -42,7 +42,7 @@
 
 ```
 浏览器（渲染进程）
-  CodeMirror / Monaco ── Cmd+Click / 悬浮
+  CodeMirror ── Cmd+Click / 悬浮
         │  HTTP  GET /plugin/code-viewer/definition|hover?sessionId&filePath&line&character
         ▼
 ┌─────────────────────── DSH 主进程（Node）───────────────────────┐
@@ -111,13 +111,12 @@ node node_modules/dsh-code-plugin/scripts/enable-lsp.mjs [profileDir]
 
 | 类型 | 包 | 说明 |
 |---|---|---|
-| `dependencies` | `monaco-editor` | **运行时**：Monaco 的 AMD 构建（`min/vs`）由宿主路由从 `node_modules` 直接提供，约 81MB 安装体积 / `min/vs` 17MB |
 | `devDependencies` | `@codemirror/*`、`@lezer/highlight` | CodeMirror 渲染器，**构建时**打进 `dist/client.js` |
 | | `esbuild` | 打包器 |
 | | `react` / `react-dom` | 仅类型与测试用（运行时用宿主提供的实例） |
 | | `playwright` | 浏览器端 harness 测试 |
 
-> 注意：Monaco 是唯一会显著增加安装体积的依赖；CodeMirror 全部被压缩进 716KB 的 `dist/client.js`。
+> 注意：Monaco 渲染器及其 `monaco-editor` 依赖已于 2026-12-27 移除；本插件只用 CodeMirror，全部打进 `dist/client.js`。
 
 ## 2. 能力降级矩阵
 
@@ -264,6 +263,5 @@ DSH 官方有 bundle 包范式（如 `@deepseek-ai/dsh-experimental-terminal-bun
 
 ### 6.2 其他可选优化
 
-1. **Monaco 瘦身**：现在整份 `min/vs`（17MB）通过路由外发，只用到 `typescript/javascript/python/java`。可只保留 `loader.js` + `editor/` + 这四种 `basic-languages`，或改成把 `min/vs` 拷进 `dist/` 并让 `files` 一并发布，减少安装体积；
-2. **`engines.dsh` 声明**：目前没有，安装方无法在下错版本时得到明确报错；
-3. **tarball 自动化**：可加 `pnpm pack` 到 release 脚本，并把 tarball 上传到内部分发位置。
+1. **`engines.dsh` 声明**：目前没有，安装方无法在下错版本时得到明确报错；
+2. **tarball 自动化**：可加 `pnpm pack` 到 release 脚本，并把 tarball 上传到内部分发位置。

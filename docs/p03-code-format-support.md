@@ -5,7 +5,9 @@
 
 ## 1. 现状盘点（按扩展名）
 
-判定标准：一个格式“支持” = 插件接管预览（`EXTENSIONS`）+ CodeMirror 有语法 + Monaco 有语言 + 可选 LSP 语义。
+判定标准：一个格式“支持” = 插件接管预览（`EXTENSIONS`）+ CodeMirror 有语法 + 可选 LSP 语义。
+
+> **2026-12-27 更新**：Monaco 渲染器已移除，插件只用 CodeMirror 6；表格中的 `Monaco 语言` 列仅保留作历史盘点。
 
 | 扩展名 | 预览接管 | CodeMirror 语法 | Monaco 语言 | LSP 语义 | 备注 |
 |---|---|---|---|---|---|
@@ -18,7 +20,7 @@
 | `.json` `.jsonc` | ✅ | ✅ lang-json | ✅ json | ❌ 未配置 | JSONC 按严格 JSON 解析 |
 | `.jsx` `.mjs` `.cjs` | ✅ | ✅ | ✅ javascript | ✅（同一 server） | P0 已登记 |
 | `.html` `.htm` | ✅ | ✅ lang-html（已显式进 devDependencies） | ✅ html | — | P0 已登记 |
-| `.css` `.scss` `.sass` `.less` | ✅ | ✅ lang-css / lang-less / legacy sass | ✅ css / scss / less | — | P0 + P1 |
+| `.css` `.scss` `.sass` `.less` | ✅ | ✅ lang-css / lang-sass / lang-less | ✅ css / scss / less | — | P0 + P1；scss/sass 用 Lezer Sass grammar |
 | `.yml` `.yaml` | ✅ | ✅ lang-yaml | ✅ yaml | ❌ | P1 已实施 |
 | `.sh` `.bash` `.zsh` | ✅ | ✅ legacy-modes shell | ✅ shell | ❌ | P1 已实施 |
 | `.go` | ✅ | ✅ lang-go | ✅ go | ❌ | P1 已实施 |
@@ -61,14 +63,16 @@
 
 ## 2. 缺口分类
 
-> **状态**：预览侧（语法/高亮/大纲）已全部实施——P0、P1、P1 补漏、P3 均已完成；
-> 只剩 **D. 语言服务器（LSP 语义）** 未做（目前只接了 TS/JS + Python）。
+> **状态**：预览接管与语法高亮已覆盖 P0、P1、P1 补漏、P3；大纲已覆盖全部带 Lezer grammar 的后缀（2026-12-27）。
+> **2026-12-27 已移除 Monaco 渲染器，本插件只用 CodeMirror 6**。
+> **“预览侧全部完成、只剩 LSP”仍不成立**：39 个 StreamLanguage 后缀没有语法树（无大纲/折叠），还有少量后缀边界 bug（见 2.E）。
+> LSP 语义（D）未做，目前只接了 TS/JS + Python。
 
 ### A. 零依赖就能补 —— P0 已实施
 
 已登记：`.jsx` `.mjs` `.cjs` `.html` `.htm` `.css` `.scss` `.less`，并把 `@codemirror/lang-html`、
-`@codemirror/lang-css` 写进了 `devDependencies`（之前只是传递依赖）。`src/client/monaco.js` 的
-`MONACO_LANGUAGES`、`codemirror.js` 的 `LANGUAGES`、harness 的 suffix 断言同步更新。
+`@codemirror/lang-css` 写进了 `devDependencies`（之前只是传递依赖）。`codemirror.js` 的
+`LANGUAGES`、harness 的 suffix 断言同步更新。
 
 样例：`examples/web/`（app.jsx、helper.mjs、legacy.cjs、index.html、fragment.htm、style.css、
 theme.scss、print.less）。
@@ -83,12 +87,13 @@ theme.scss、print.less）。
 | `.sql` | `lang-sql` |
 | `.go` `.rs` `.c` `.h` `.cpp` `.hpp` `.cc` `.hxx` | `lang-go` `lang-rust` `lang-cpp` |
 | `.php` `.vue` `.less` | `lang-php` `lang-vue` `lang-less` |
+| `.scss` `.sass` | `lang-sass`（2026-12-27 替换原 css grammar / legacy sass） |
 | `.ts` `.tsx` `.js` `.jsx` `.mjs` `.cjs` | `lang-javascript` |
 | `.py` `.java` `.md` `.xml` `.json` `.html` `.css` | 原有 |
 
 **`@codemirror/legacy-modes`（StreamLanguage）**
 
-`sh/bash/zsh`、`ruby/lua/swift/toml`、`ini(properties)`、`dockerfile`、`cs/kotlin`、`sass`，
+`sh/bash/zsh`、`ruby/lua/swift/toml`、`ini(properties)`、`dockerfile`、`cs/kotlin`，
 以及补漏：`dart scala groovy/gradle r julia haskell clojure erlang ocaml ml fsharp fs vb perl powershell
 protobuf diff/patch glsl shader m/mm(objectiveC/Cpp)`。
 
@@ -113,8 +118,8 @@ protobuf diff/patch glsl shader m/mm(objectiveC/Cpp)`。
      （无分隔符的 pattern 按地址 basename 匹配、任意深度、大小写不敏感）；
    - `*.mk` 有后缀，直接登记 `mk` 进 `EXTENSIONS`；
    - 同 id body 是 `src/client/plain-file.jsx` 的 `PlainFileView`：`/read` 取文本后交给完整的
-     `createCodeView`（每个 renderer 一份）——面包屑、文件树、变更/终端按钮都在；顶部另有一条自绘的
-     CodeMirror ⇄ Monaco 切换条（documentPreviews 的渲染器下拉不适用于自定义标签页）。
+     `createCodeView`——面包屑、文件树、变更/终端按钮都在；因为不是 host document preview 的 frame，
+    头部自绘了等价控件：换行、刷新、在默认应用打开（`remote.desktopFiles`）、文件树切换。
    - 样例：`examples/plain/`（Dockerfile / Makefile / build.mk / syntax.mk）、`examples/p1c/` 的 Jenkinsfile/Procfile。
    - 限制：只覆盖以上名字；`Jenkinsfile` 用 groovy；`Procfile` 纯文本。
 
@@ -186,39 +191,70 @@ DSH 只提供 `ctx.lsp` 这个缝；每个语言要真正有 Cmd+Click / 悬浮 
 **建议的接入优先级**（按常见度）：Go（gopls）→ Rust（rust-analyzer）→ Java（jdtls）→
 C/C++（clangd）→ YAML（yaml-language-server）→ JSON（vscode-json-languageserver）→ Shell（bash-language-server）。
 
-## 3. 实施记录（全部完成，除 P2）
+### E. 其余展示侧缺口（非 LSP，2026-12-27 审计）
+
+> Monaco 渲染器已于 2026-12-27 移除（`src/client/monaco.js`、`monaco-editor` 依赖、host 静态路由、harness Monaco 检查均已删除），本节不再含 Monaco 项。
+
+1. **大纲**：2026-12-27 已覆盖全部 54 个带 Lezer grammar 的已支持后缀（此前只覆盖 13 个示例文件）。
+   - 代码声明：TS/JS（interface/type/enum/namespace/成员）、Python、Java、C/C++、Go、Rust、PHP、Elixir、WGSL、Zig、Nim（仅例程）；
+   - 结构：Markdown 标题；JSON/JSON5/YAML 的 key；CSS/SCSS/Sass/Less 的 selector / at-rule；
+     HTML/Svelte/Astro/Vue/XML 的 element（HTML `script` 内的 JS 声明照常出）；HCL/Terraform 的 block / attribute；
+     Makefile 的 target / 变量；Batch 的 label / set 变量；SQL 的 CREATE/ALTER 对象（仅 DDL，用语句文本正则提取）。
+   - **仍不能出大纲**：39 个 `StreamLanguage` 后缀 —— `sh bash zsh bashrc zshrc bash_profile profile rb lua swift toml ini env dockerfile cs kt jenkinsfile dart scala groovy gradle r jl hs clj erl ml fs vb pl ps1 proto diff patch glsl m mm graphql gql`。
+     它们没有 Lezer 树 → 无大纲、无折叠、无符号面包屑；另有 `.gitignore`、`.editorconfig` 等没有 grammar 的纯文本后缀同样不能。
+     这些只能靠 LSP 或另写解析器。
+   - `.scss` / `.sass` 改用官方 `@codemirror/lang-sass`（新增 devDependency；之前 scss 套 css grammar，
+     `//` 注释/嵌套会解析错，大纲也跟着错）。Sass 从 StreamLanguage 变为 Lezer → 两者都有大纲。
+   - 样例补齐：`examples/web/outline.ts` / `outline.tsx`、`examples/p1b/Main.java`、`examples/p1c/sample.xml`、
+     `examples/p1c/config.json`、`examples/p1/schema.sql`、`examples/p1c/build.bat`（labels）。
+2. **文件名 / 后缀边界**：`Dockerfile.*` pattern 能接管，但 `body.jsx` 仍取“最后一段”后缀 →
+   `Dockerfile.dev` 的 suffix 是 `dev`，没有高亮；`.env.local` 这类多段点文件不在 `EXTENSIONS` 中，不接管。
+3. **自动化**：harness 只断言 suffix 列表（不验证 grammar 是否加载、高亮、大纲）。
+   2026-12-27 新增 `test/outline.mjs`（109 项，`npm test` 会跑）：覆盖各 grammar family 的符号名、Markdown 层级、
+   C++ 变量初始化 / TS 箭头参数误报、StreamLanguage 不抛错。仍没有逐后缀的大纲快照。
+4. **体积 / 首屏**：`dist/client.js` 约 2.07MB，所有 grammar 一次性进 bundle，没有按语言懒加载。
+
+## 3. 实施记录（P2 未做；展示侧另见 2.E）
 
 | 阶段 | 内容 | 状态 |
 |---|---|---|
 | P0 | jsx/mjs/cjs/html/css/scss/less + lang-html/lang-css devDeps | ✅ |
-| P1 | yaml、shell、sql → 后续：go/rust/cpp/php/vue/less、legacy ruby/lua/swift/toml/ini/dockerfile/cs/kt/sass | ✅ |
+| P1 | yaml、shell、sql → 后续：go/rust/cpp/php/vue/less、legacy ruby/lua/swift/toml/ini/dockerfile/cs/kt；scss/sass → lang-sass | ✅ |
 | P1 补漏 | legacy-modes: dart/scala/groovy/r/julia/haskell/clojure/erlang/ocaml/fsharp/vb/perl/powershell/protobuf/diff/shader/objectiveC；社区包: zig/nim/elixir/hcl/terraform/wgsl/batch/json5/graphql；mdx/astro 近似 | ✅ |
 | P3 | 点文件后缀 + `sidebarRightTabs` 无点文件名类型 + PlainFileView（复用 CodeView） | ✅ |
+| 大纲补全 | 全部 Lezer grammar 后缀出大纲（声明 + 结构）；SCSS/Sass 换 lang-sass；StreamLanguage 除外 | ✅ |
 | P2 | 语言服务器（gopls、rust-analyzer、clangd、jdtls、yaml-language-server、bash-language-server …） | ⏳ 未做 |
 
 **bundle 体积轨迹**（`dist/client.js`）：886KB（P0）→ 941.8KB（P1 首批）→ 1.35MB（P1 全量）
-→ 1.73MB（补漏）→ 2.08MB（+graphql-language-service）。`EXTENSIONS`：50 → 98 → 100 项。
+→ 1.73MB（补漏）→ 2.08MB（+graphql-language-service）→ 2.07MB（移除 Monaco）。`EXTENSIONS`：50 → 98 → 100 项。
 
-**验收**：`node scripts/build.mjs && node test/harness.mjs` 59/59；locale 8×69。
+**验收**：`node scripts/build.mjs && node test/harness.mjs` 68/68；`node test/outline.mjs` 109/109；locale 8×71。
 `test/harness.mjs` 的 suffix 断言随 `EXTENSIONS` 同步。
 
 ## 4. 风险与约束
 
 | 风险 | 处理 |
 |---|---|
-| bundle 体积 | 已从 886KB 涨到 2.08MB（100 后缀 + 社区 grammar + graphql-language-service）；后续可考虑按需懒加载 |
-| 大纲缺失符号 | 大多数新增语言用 legacy stream parser，没有 Lezer 树 → 无大纲/面包屑；Lezer 语言要看 `DECLARATIONS`/`NAME_NODES` 是否涵盖 |
+| bundle 体积 | 已从 886KB 涨到 2.07MB（100 后缀 + 社区 grammar + graphql-language-service）；后续可考虑按需懒加载 |
+| 大纲缺失符号 | 39 个 StreamLanguage 后缀没有 Lezer 树 → 无大纲/面包屑/折叠；Lezer 语言按 grammar 的节点名提取（结构格式见 2.E） |
 | 语言服务器不可得 | 不内置、不进 `dependencies`，由 `enable-lsp` 检测并提示 |
 | 社区包质量 | zig/nim/elixir/hcl/terraform/wgsl/batch/json5/graphql 是社区包（版本较老/单一维护者），升级 DSH 或 CodeMirror 时要回归 |
 | 语法近似 | mdx→markdown、astro→html、svelte→html、json5→json5、scss/sass 各用其 grammar；在文档标注 |
-| 测试 | 每加后缀更新 `test/harness.mjs` 的 suffix 断言；Monaco 映射要逐个核对 |
+| 测试 | 每加后缀更新 `test/harness.mjs` 的 suffix 断言与 `test/outline.mjs` 的期望符号 |
 
 ## 5. 结论
 
-预览覆盖已完成：`EXTENSIONS` 100 项 + 无点文件名 pattern（Dockerfile/Makefile/Jenkinsfile/Procfile）
-+ 点文件后缀。**剩下的唯一缺口是 LSP 语义**：
-- 只有 TS/JS（typescript-language-server）与 Python（pyright）有跳转/悬浮/引用；
-- 其余语言（Go、Rust、Java、C/C++、YAML…）需按 p02 的方案逐个接 language server，
-  由 `enable-lsp` 检测、profile 提供。
+预览接管与语法高亮已完成：`EXTENSIONS` 100 项 + 无点文件名 pattern（Dockerfile/Makefile/Jenkinsfile/Procfile）
++ 点文件后缀，语法由官方 / legacy / 社区 grammar 提供。
 
-下一步：按需接 P2（优先团队常用语言：Go / Rust / Java）。
+**但“只剩 LSP”仍不准确**，除 LSP 外还有（详见 2.E）：
+- 大纲已覆盖全部 54 个 Lezer grammar 后缀；**39 个 StreamLanguage 后缀**没有 Lezer 树 → 无大纲/面包屑/折叠；
+- `Dockerfile.*` 后缀识别、`.env.local` 等边界；
+- harness + outline 测试覆盖有限；bundle 2.07MB 一次性加载。
+
+Monaco 渲染器已移除，本插件现在只用 CodeMirror 6。
+
+LSP 目前只有 TS/JS（typescript-language-server）与 Python（pyright）有跳转/悬浮/引用；
+其余语言需按 p02 的方案逐个接 language server，由 `enable-lsp` 检测、profile 提供。
+
+下一步：修后缀边界等 2.E 余项 → StreamLanguage 语言若也要大纲需逐语言另想办法 → 按需接 P2（Go / Rust / Java）。

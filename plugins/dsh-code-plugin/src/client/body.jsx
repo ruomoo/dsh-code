@@ -1,13 +1,12 @@
 /**
  * The document body: renderer lifecycle, host requests, and chrome state.
  *
- * One body serves both renderers; `createCodeView` binds it to an engine
- * (CodeMirror or Monaco). The component owns orchestration only — rendering of
- * the breadcrumb, menus, hover tip, and references lives in their own modules.
+ * One body for the CodeMirror renderer; `createCodeView` binds it to an engine.
+ * The component owns orchestration only — rendering of the breadcrumb, menus,
+ * hover tip, and references lives in their own modules.
  */
 import { React, ReactDOM } from './context.js'
 import { languageFor } from './codemirror.js'
-import { createMonacoEngine } from './monaco.js'
 import { markdownOutline, renderMarkdown } from './markdown.js'
 import { createFilesPanel } from './files/panel.jsx'
 import { diffOf, fileAddress, hoverAt, listDirectory, navigate, parseAddress } from './requests.js'
@@ -48,7 +47,7 @@ function marksOf(diff, lineCount) {
 
 /**
  * Build one document body bound to one renderer engine.
- * @param {(options: object) => object | Promise<object>} createEngine - CodeMirror or Monaco.
+ * @param {(options: object) => object} createEngine - the CodeMirror engine factory.
  * @param {object} ctx - client context for workspace listing.
  * @returns {Function} the React component for that renderer.
  */
@@ -197,12 +196,6 @@ export function createCodeView(createEngine, ctx, rendererLabels = []) {
       ctx.sidebarRight.openTabIn(target.sessionId, 'code-changes', {})
     }, [target?.sessionId])
 
-    /** The symbol menu trigger at the row's end. */
-    const onSymbols = useCallback((event) => {
-      const rect = event.currentTarget.getBoundingClientRect()
-      setMenu({ kind: 'symbols', x: rect.left, y: rect.bottom + 4 })
-    }, [])
-
     /**
      * Mount the breadcrumb in the preview header: the framework's path row is
      * hidden and its place reused, so the viewer shows one row instead of the
@@ -274,7 +267,6 @@ export function createCodeView(createEngine, ctx, rendererLabels = []) {
           segments={segments}
           path={target === null ? null : target.path}
           onSegment={onSegment}
-          onSymbols={onSymbols}
           t={t}
         />,
       )
@@ -468,15 +460,28 @@ export function createCodeView(createEngine, ctx, rendererLabels = []) {
               segments={segments}
               path={target === null ? null : target.path}
               onSegment={onSegment}
-              onSymbols={onSymbols}
               t={t}
             />
-            <ChangesButton t={t} onOpen={onChanges} />
-            <TerminalButton t={t} onOpen={onTerminal} />
+            {props.headerLeading === undefined
+              ? (
+                <>
+                  <ChangesButton t={t} onOpen={onChanges} />
+                  <TerminalButton t={t} onOpen={onTerminal} />
+                </>
+              )
+              : (
+                <span className="cv-viewer-group">
+                  {props.headerLeading}
+                  <ChangesButton t={t} onOpen={onChanges} />
+                  <TerminalButton t={t} onOpen={onTerminal} />
+                </span>
+              )}
+            {props.headerTools}
           </div>
         )}
         <div className="cv-main">
-          <div className="cv-editor" ref={host} style={isMarkdown && !mdSource ? { display: 'none' } : undefined} />
+          <div className="cv-editor" ref={host} style={(isMarkdown && !mdSource) || props.viewerNode != null ? { display: 'none' } : undefined} />
+          {props.viewerNode == null ? null : <div className="cv-alt">{props.viewerNode}</div>}
           {isMarkdown && !mdSource
             ? (
               <div
